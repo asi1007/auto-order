@@ -6,6 +6,7 @@ import pytest
 
 from domain.entities.order import Order
 from domain.entities.order_group import OrderGroup
+from domain.services.purchase_count import PurchaseRecord
 from infrastructure.purchase_management_recorder import record_purchase_management
 
 
@@ -326,3 +327,88 @@ class TestRecordPurchaseManagement:
         assert item.unit_price == pytest.approx(12.56)
 
 
+
+
+class TestPurchaseCount:
+    def _order(self, asin: str) -> Order:
+        return Order(
+            asin=asin,
+            product_name=f"p-{asin}",
+            sales_product_name=f"売上-{asin}",
+            purchase_url=f"u-{asin}",
+            order_quantity=1,
+            sales_order_quantity=1,
+            unit_price=100,
+        )
+
+    def _record(self, history, orders: list[Order]):
+        results = [OrderGroup(order_group=orders, order_number="2025-12345678")]
+
+        base_mock = MagicMock()
+        base_mock.client = MagicMock()
+        repository_instance = MagicMock()
+        history_instance = MagicMock()
+        history_instance.load.return_value = history
+
+        with patch(
+            "infrastructure.purchase_management_recorder.BaseSheetsRepository",
+            return_value=base_mock,
+        ), patch(
+            "infrastructure.purchase_management_recorder.SheetsPurchaseManagementRepository",
+            return_value=repository_instance,
+        ), patch(
+            "infrastructure.purchase_management_recorder.SheetsPurchaseCountHistoryRepository",
+            return_value=history_instance,
+        ):
+            record_purchase_management(
+                credentials_file="creds.json",
+                management_sheet_url="https://example.com/sheet?gid=1#gid=1",
+                order_groups=results,
+                management_sheet_name="仕入管理",
+            )
+
+        return [call[0][0] for call in repository_instance.append.call_args_list]
+
+    def test_new_asin_is_recorded_as_first_purchase(self):
+        items = self._record(history=[], orders=[self._order("A1")])
+
+        assert [i.purchase_count for i in items] == [1]
+
+    def test_repeat_asin_follows_past_purchases(self):
+        history = [
+            PurchaseRecord(asin="A1", purchase_date="45000"),
+            PurchaseRecord(asin="A1", purchase_date="45100"),
+        ]
+
+        items = self._record(history=history, orders=[self._order("A1"), self._order("A2")])
+
+        counts = {i.asin: i.purchase_count for i in items}
+        assert counts == {"A1": 3, "A2": 1}
+
+    def test_purchase_count_is_left_unknown_when_history_is_unavailable(self):
+        """履歴が読めないときに1を入れると全行が「初回」扱いで赤くなるため、空欄にする"""
+        results = [OrderGroup(order_group=[self._order("A1")], order_number="2025-12345678")]
+
+        base_mock = MagicMock()
+        base_mock.client = MagicMock()
+        repository_instance = MagicMock()
+
+        with patch(
+            "infrastructure.purchase_management_recorder.BaseSheetsRepository",
+            return_value=base_mock,
+        ), patch(
+            "infrastructure.purchase_management_recorder.SheetsPurchaseManagementRepository",
+            return_value=repository_instance,
+        ), patch(
+            "infrastructure.purchase_management_recorder.SheetsPurchaseCountHistoryRepository",
+            side_effect=Exception("シートを開けません"),
+        ):
+            record_purchase_management(
+                credentials_file="creds.json",
+                management_sheet_url="https://example.com/sheet?gid=1#gid=1",
+                order_groups=results,
+                management_sheet_name="仕入管理",
+            )
+
+        item = repository_instance.append.call_args_list[0][0][0]
+        assert item.purchase_count is None

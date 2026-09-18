@@ -17,6 +17,8 @@ class PurchaseManagementItem:
     detail: str
     # 仕入管理シート上の「数量/購入数」等に記録する値（平均値になる場合があるためfloatを許容）
     quantity: float
+    # 同一ASINを何度目に仕入れたか（1 = 新商品としての初回仕入）
+    purchase_count: int | None = None
     image_text: str = ""
     remark_text: str = ""
     delivery_category: str = ""

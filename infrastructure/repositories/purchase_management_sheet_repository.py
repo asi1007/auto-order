@@ -23,6 +23,12 @@ def _extract_gid(sheet_url: str) -> int:
 class SheetsPurchaseManagementRepository(BaseSheetsRepository):
     HEADER_ROW = 4
 
+    PURCHASE_COUNT_HEADER = "仕入回数"
+    PRODUCT_NAME_HEADER = "商品名"
+    FIRST_PURCHASE_COUNT = 1
+    # 新商品として初めて仕入れた行を目立たせるための薄赤（#FFCCCC）。文字が読める濃さに留める。
+    FIRST_PURCHASE_BACKGROUND: dict[str, float] = {"red": 1.0, "green": 0.8, "blue": 0.8}
+
     FORMULA_ONLY_COLUMNS: set[str] = {
         "買付完了日",
         "到着日",
@@ -59,7 +65,7 @@ class SheetsPurchaseManagementRepository(BaseSheetsRepository):
         self._header_cells = [str(h).strip() for h in headers]
 
     def append(self, item: PurchaseManagementItem) -> None:
-        header_cells = self._header_cells
+        header_cells = self.ensure_purchase_count_column()
         row_values = self._build_row_values(item, header_cells)
         target_row = self._determine_target_row(self._worksheet, header_cells)
 
@@ -69,9 +75,14 @@ class SheetsPurchaseManagementRepository(BaseSheetsRepository):
         self._write_row(self._worksheet, target_row, header_cells, row_values)
 
         # 直前の行から数式をコピー
-        formula_requests = self._build_formula_copy_requests(self._worksheet, target_row, header_cells, row_values)
-        if formula_requests:
-            self._execute_batch_update(self._spreadsheet, formula_requests)
+        row_specific_columns = self._find_row_specific_columns(item, header_cells)
+        requests = self._build_formula_copy_requests(
+            self._worksheet, target_row, header_cells, row_values, row_specific_columns
+        )
+        requests += self._build_number_format_requests(self._worksheet, header_cells)
+        requests += self._build_first_purchase_paint_requests(self._worksheet, target_row, header_cells, item)
+        if requests:
+            self._execute_batch_update(self._spreadsheet, requests)
 
         # フィルタを復元（範囲を新しい行まで拡張して再適用）
         self._restore_basic_filter(self._spreadsheet, self._worksheet, saved_filter, target_row)
@@ -89,6 +100,20 @@ class SheetsPurchaseManagementRepository(BaseSheetsRepository):
             row_values.append(matched)
         return row_values
 
+    def _find_row_specific_columns(
+        self, item: PurchaseManagementItem, header_cells: list[str]
+    ) -> set[int]:
+        """item が値を持つ列＝その行固有の値が入る列。
+        空欄は「その行に値が無い」という事実であって、直前行の値で埋めてよい根拠にはならない。
+        実際に画像列（=HYPERLINK(..., IMAGE(...))）が別商品の画像で埋まった。
+        """
+        value_by_header = self._create_value_mapping(item)
+        return {
+            index
+            for index, header_name in enumerate(header_cells)
+            if self._find_matching_key(str(header_name), value_by_header) is not None
+        }
+
     def _create_value_mapping(self, item: PurchaseManagementItem) -> dict[str, Any]:
         return {
             "購入日": item.purchase_date,
@@ -104,14 +129,105 @@ class SheetsPurchaseManagementRepository(BaseSheetsRepository):
             "現地価格": "" if item.unit_price is None else self._to_sheet_number(float(item.unit_price)),
             "購入価格": "" if item.unit_price_jpy is None else self._to_sheet_number(float(item.unit_price_jpy)),
             "カート価格": "" if item.selling_price is None else self._to_sheet_number(float(item.selling_price)),
+            "仕入回数": "" if item.purchase_count is None else int(item.purchase_count),
         }
 
+    def ensure_purchase_count_column(self) -> list[str]:
+        if self._find_column_index(self._header_cells, self.PURCHASE_COUNT_HEADER) is not None:
+            return self._header_cells
+
+        new_column = len(self._header_cells) + 1
+        column_count = int(self._worksheet.col_count)
+        if new_column > column_count:
+            self._worksheet.add_cols(new_column - column_count)
+        self._worksheet.update_cell(self.HEADER_ROW, new_column, self.PURCHASE_COUNT_HEADER)
+        logger.info("仕入管理シートに「%s」列を追加しました（%d列目）", self.PURCHASE_COUNT_HEADER, new_column)
+
+        self._header_cells = self._header_cells + [self.PURCHASE_COUNT_HEADER]
+        return self._header_cells
+
+    def update_purchase_counts(self, updates: list[tuple[int, int]]) -> None:
+        if not updates:
+            return
+
+        header_cells = self.ensure_purchase_count_column()
+        column_index = self._find_column_index(header_cells, self.PURCHASE_COUNT_HEADER)
+        assert column_index is not None, "仕入回数列を用意できませんでした"
+
+        # 追加した列は隣の列から日付書式を引き継ぐことがあり、1 が「1899/12/31」と表示される。
+        self._execute_batch_update(
+            self._spreadsheet, self._build_number_format_requests(self._worksheet, header_cells)
+        )
+
+        counts_by_row = dict(updates)
+        first_row = self.HEADER_ROW + 1
+        last_row = max(counts_by_row)
+        values = [[counts_by_row.get(row, "")] for row in range(first_row, last_row + 1)]
+
+        start_a1 = rowcol_to_a1(first_row, column_index + 1)
+        end_a1 = rowcol_to_a1(last_row, column_index + 1)
+        self._worksheet.update(f"{start_a1}:{end_a1}", values, value_input_option="USER_ENTERED")
+
+    def _build_number_format_requests(self, worksheet, header_cells: list[str]) -> list[dict[str, Any]]:
+        column_index = self._find_column_index(header_cells, self.PURCHASE_COUNT_HEADER)
+        if column_index is None:
+            return []
+
+        return [{
+            "repeatCell": {
+                "range": {
+                    "sheetId": worksheet.id,
+                    "startRowIndex": self.HEADER_ROW,
+                    "startColumnIndex": column_index,
+                    "endColumnIndex": column_index + 1,
+                },
+                "cell": {"userEnteredFormat": {"numberFormat": {"type": "NUMBER", "pattern": "0"}}},
+                "fields": "userEnteredFormat.numberFormat",
+            }
+        }]
+
+    def _build_first_purchase_paint_requests(
+        self, worksheet, target_row: int, header_cells: list[str], item: PurchaseManagementItem
+    ) -> list[dict[str, Any]]:
+        if item.purchase_count != self.FIRST_PURCHASE_COUNT:
+            return []
+
+        column_index = self._find_column_index(header_cells, self.PRODUCT_NAME_HEADER)
+        if column_index is None:
+            return []
+
+        return [{
+            "repeatCell": {
+                "range": {
+                    "sheetId": worksheet.id,
+                    "startRowIndex": target_row - 1,
+                    "endRowIndex": target_row,
+                    "startColumnIndex": column_index,
+                    "endColumnIndex": column_index + 1,
+                },
+                "cell": {"userEnteredFormat": {"backgroundColor": dict(self.FIRST_PURCHASE_BACKGROUND)}},
+                "fields": "userEnteredFormat.backgroundColor",
+            }
+        }]
+
     @staticmethod
-    def _find_matching_value(header_name: str, value_by_header: dict[str, Any]) -> Any:
-        for key, value in value_by_header.items():
+    def _find_column_index(header_cells: list[str], header_name: str) -> int | None:
+        for index, name in enumerate(header_cells):
+            if str(name).strip() == header_name:
+                return index
+        return None
+
+    @staticmethod
+    def _find_matching_key(header_name: str, value_by_header: dict[str, Any]) -> str | None:
+        for key in value_by_header:
             if key and key in header_name:
-                return value
-        return ""
+                return key
+        return None
+
+    @classmethod
+    def _find_matching_value(cls, header_name: str, value_by_header: dict[str, Any]) -> Any:
+        key = cls._find_matching_key(header_name, value_by_header)
+        return value_by_header[key] if key is not None else ""
 
     def _determine_target_row(self, worksheet, headers: list[str]) -> int:
         start_row = self.HEADER_ROW + 1
@@ -133,7 +249,12 @@ class SheetsPurchaseManagementRepository(BaseSheetsRepository):
         )
 
     def _build_formula_copy_requests(
-        self, worksheet, target_row: int, header_cells: list[str], row_values: list[Any]
+        self,
+        worksheet,
+        target_row: int,
+        header_cells: list[str],
+        row_values: list[Any],
+        row_specific_columns: set[int],
     ) -> list[dict[str, Any]]:
         start_row = self.HEADER_ROW + 1
         if target_row <= start_row:
@@ -141,7 +262,9 @@ class SheetsPurchaseManagementRepository(BaseSheetsRepository):
 
         prev_row = target_row - 1
         prev_cells = self._get_previous_row_formulas(worksheet, prev_row, len(header_cells))
-        formula_cols = self._find_formula_columns(prev_cells, row_values, header_cells)
+        formula_cols = self._find_formula_columns(
+            prev_cells, row_values, header_cells, row_specific_columns
+        )
 
         logger.info("数式コピー対象列: %s", formula_cols)
         return self._create_copy_paste_requests(worksheet, prev_row, target_row, formula_cols)
@@ -153,19 +276,31 @@ class SheetsPurchaseManagementRepository(BaseSheetsRepository):
         return prev_row_values[0] if prev_row_values else []
 
     def _find_formula_columns(
-        self, prev_cells: list[Any], row_values: list[Any], header_cells: list[str]
+        self,
+        prev_cells: list[Any],
+        row_values: list[Any],
+        header_cells: list[str],
+        row_specific_columns: set[int],
     ) -> list[int]:
         formula_cols: list[int] = []
         for idx, prev_cell in enumerate(prev_cells):
-            if self._should_copy_formula(idx, prev_cell, row_values, header_cells):
+            if self._should_copy_formula(idx, prev_cell, row_values, header_cells, row_specific_columns):
                 formula_cols.append(idx)
         return formula_cols
 
     def _should_copy_formula(
-        self, idx: int, prev_cell: Any, row_values: list[Any], header_cells: list[str]
+        self,
+        idx: int,
+        prev_cell: Any,
+        row_values: list[Any],
+        header_cells: list[str],
+        row_specific_columns: set[int],
     ) -> bool:
         is_formula = isinstance(prev_cell, str) and prev_cell.strip().startswith("=")
         if not is_formula:
+            return False
+
+        if idx in row_specific_columns:
             return False
 
         header_name = header_cells[idx].strip() if idx < len(header_cells) else ""

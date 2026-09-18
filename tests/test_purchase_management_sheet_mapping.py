@@ -9,6 +9,7 @@ def test_purchase_management_sheet_repository_writes_selling_price_to_cart_price
     mock_worksheet = Mock()
     mock_worksheet.row_values.return_value = ["ASIN", "商品名", "カート価格", "購入数"]
     mock_worksheet.row_count = 100
+    mock_worksheet.col_count = 200
     mock_worksheet.id = 123
     mock_worksheet.get.side_effect = [
         [["x"]],  # key column scan
@@ -60,6 +61,7 @@ def test_purchase_management_sheet_repository_writes_purchase_count_currency_and
     mock_worksheet = Mock()
     mock_worksheet.row_values.return_value = ["購入先", "購入数", "通貨", "商品名", "納品分類"]
     mock_worksheet.row_count = 100
+    mock_worksheet.col_count = 200
     mock_worksheet.id = 123
     # A5:A100 -> 最終入力行=6, 追記行=7 となる想定
     mock_worksheet.get.side_effect = [
@@ -106,15 +108,19 @@ def test_purchase_management_sheet_repository_writes_purchase_count_currency_and
     mock_worksheet.update.assert_called_once()
     update_range = mock_worksheet.update.call_args[0][0]
     update_values = mock_worksheet.update.call_args[0][1]
-    assert update_range == "A7:E7"
-    assert update_values == [["https://buy.example.com/item", 3, "CNY", "売上商品", "特別"]]
-    mock_spreadsheet.batch_update.assert_not_called()
+    # 「仕入回数」列が末尾に自動追加されるため F 列まで伸びる
+    assert update_range == "A7:F7"
+    assert update_values == [["https://buy.example.com/item", 3, "CNY", "売上商品", "特別", ""]]
+    # 数式コピーは発生しない（仕入回数列の数値書式だけが送られる）
+    sent_requests = [r for call in mock_spreadsheet.batch_update.call_args_list for r in call[0][0]["requests"]]
+    assert [r for r in sent_requests if "copyPaste" in r] == []
 
 
 def test_purchase_management_sheet_repository_copies_formulas_from_previous_row_when_empty():
     mock_worksheet = Mock()
     mock_worksheet.row_values.return_value = ["購入先", "金額", "通貨", "合計", "商品名"]
     mock_worksheet.row_count = 100
+    mock_worksheet.col_count = 200
     mock_worksheet.id = 123
     # A5:A100 -> 最終入力行=6, 追記行=7
     # A6:E6 -> 2列目/4列目が数式
@@ -181,6 +187,7 @@ def test_purchase_management_sheet_repository_does_not_copy_formula_for_plan_ali
     mock_worksheet = Mock()
     mock_worksheet.row_values.return_value = ["ASIN", "商品名", "プラン別名", "購入数"]
     mock_worksheet.row_count = 100
+    mock_worksheet.col_count = 200
     mock_worksheet.id = 123
     mock_worksheet.get.side_effect = [
         [["x"], ["y"]],  # key column scan -> target_row=7
@@ -236,6 +243,7 @@ def test_purchase_management_sheet_repository_expands_basic_filter_range_to_new_
     mock_worksheet = Mock()
     mock_worksheet.row_values.return_value = ["購入先", "購入数", "通貨", "商品名", "納品分類"]
     mock_worksheet.row_count = 100
+    mock_worksheet.col_count = 200
     mock_worksheet.id = 123
     mock_worksheet.get.side_effect = [
         [["x"], ["y"]],  # key column scan -> target_row=7
