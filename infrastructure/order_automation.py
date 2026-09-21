@@ -497,7 +497,7 @@ class OrderAutomation:
                 "  商品%s: %s を入力中...（数量: %s）",
                 idx + 1,
                 item_identifier,
-                order_info.order_quantity,
+                self._quantity_for_log(order_info),
             )
 
             if idx == 0:
@@ -512,7 +512,7 @@ class OrderAutomation:
             # color_size_spec があればそれを入れ、空なら product_name を流用してフォーム送信を通す。
             spec_value = order_info.color_size_spec or order_info.product_name
             self._fill_placeholder_nth(page, self.PLACEHOLDER_SPEC_NAME, idx, spec_value)
-            self._fill_placeholder_nth(page, self.PLACEHOLDER_QUANTITY, idx, str(order_info.order_quantity))
+            self._fill_placeholder_nth(page, self.PLACEHOLDER_QUANTITY, idx, str(order_info.form_quantity))
             if order_info.unit_price_for_form:
                 self._fill_placeholder_nth(
                     page, self.PLACEHOLDER_UNIT_PRICE, idx, str(order_info.unit_price_for_form)
@@ -525,6 +525,12 @@ class OrderAutomation:
             self._match_order_item(page, idx, order_info)
 
         self.logger.info(f"✓ {len(order_group)}商品の入力が完了しました")
+
+    @staticmethod
+    def _quantity_for_log(order_info: Order) -> str:
+        if order_info.effective_lot_size <= 1:
+            return str(order_info.form_quantity)
+        return f"{order_info.form_quantity}（{order_info.order_quantity}枚 / {order_info.effective_lot_size}枚入り）"
 
     def _match_order_item(self, page: "Page", idx: int, order_info: Order) -> None:
         # 倉庫（買付担当）が 1688 の店舗・商品・規格を特定できるようにマッチさせる。

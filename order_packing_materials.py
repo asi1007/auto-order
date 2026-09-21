@@ -5,6 +5,8 @@ from infrastructure.repositories.packing_materials_sheet_repository import Sheet
 from infrastructure import group_orders_by_url, OrderAutomation, NoOrderDataException, validate_config, record_purchase_history
 from domain.entities.order import Order
 from infrastructure.chatwork_client import ChatworkClient
+from infrastructure.repositories.purchase_history_sheet_repository import SheetsPurchaseHistoryRepository
+from usecases.last_orders import format_last_orders
 
 
 logger = logging.getLogger(__name__)
@@ -16,7 +18,7 @@ WAREHOUSE_ACCOUNT_NAME = "徐雪蘭"
 
 def build_material_order_report(order_groups) -> str | None:
     lines = [
-        f"・{order.material_name or order.asin}（{order.order_quantity:,}個）{group.order_number}"
+        f"・{order.material_name or order.asin}（{_report_quantity(order)}）{group.order_number}"
         for group in order_groups
         if group.order_number
         for order in group.order_group
@@ -35,6 +37,13 @@ def build_material_order_report(order_groups) -> str | None:
             "ご確認のほどよろしくお願いいたします。",
         ]
     )
+
+
+def _report_quantity(order: Order) -> str:
+    # 倉庫は「個」を1688の販売単位（袋・ロット）として読む。ロット資材は枚数だけだと桁が違って見える
+    if not order.is_lot_priced:
+        return f"{order.order_quantity:,}個"
+    return f"{order.order_quantity:,}枚 = {order.form_quantity:,}個"
 
 
 def send_material_attachments(results, chatwork_client) -> None:
@@ -61,7 +70,8 @@ def convert_packing_materials_to_order_format(packing_materials_item) -> Order:
     assert packing_materials_item.url, "URLは必須です"
     assert packing_materials_item.order_quantity > 0, "発注数は0より大きい必要があります"
 
-    return Order(
+
+    order = Order(
         asin=str(packing_materials_item.material_name),
         material_name=str(packing_materials_item.material_name),
         product_name=str(packing_materials_item.product_name),
@@ -73,6 +83,13 @@ def convert_packing_materials_to_order_format(packing_materials_item) -> Order:
         chatwork_message=str(getattr(packing_materials_item, "chatwork_message", "") or ""),
         chatwork_attachment=str(getattr(packing_materials_item, "chatwork_attachment", "") or ""),
     )
+    if order.is_lot_priced and order.order_quantity % order.effective_lot_size:
+        # 半端なロットは仕入先から買えない。フォームの数量が小数になる前に止める
+        raise ValueError(
+            f"発注数がロットサイズの倍数ではありません（{order.material_name}: "
+            f"発注数 {order.order_quantity} / ロットサイズ {order.effective_lot_size}）"
+        )
+    return order
 
 
 def notify_material_order_to_warehouse(order_groups) -> bool:
@@ -128,6 +145,16 @@ def get_packing_materials_order_data(credentials_file: str, packing_materials_ur
     return order_list
 
 
+def log_last_orders(credentials_file: str, history_sheet_url: str, history_sheet_name: str, order_list: list[Order]) -> None:
+    # 発注量が妥当かは前回いくつ・いつ買ったかを見ないと判断できない
+    repository = SheetsPurchaseHistoryRepository(credentials_file, history_sheet_url, history_sheet_name)
+    material_names = [order.material_name or order.asin for order in order_list]
+    logger.info("[前回の発注]")
+    logger.info("-" * 60)
+    for line in format_last_orders(repository.last_orders(), material_names).splitlines():
+        logger.info("  %s", line)
+
+
 def order_packing_materials():
     load_dotenv()
 
@@ -149,6 +176,8 @@ def order_packing_materials():
     try:
         order_list = get_packing_materials_order_data(credentials_file, packing_materials_url, packing_materials_sheet_name)
         assert order_list, "order_listは空であってはなりません"
+
+        log_last_orders(credentials_file, purchase_history_url, purchase_history_sheet_name, order_list)
 
         order_groups = group_orders_by_url(order_list, max_items_per_group=5)
         assert order_groups, "order_groupsは空であってはなりません"

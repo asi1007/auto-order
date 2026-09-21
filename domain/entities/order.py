@@ -3,6 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
+UNIT_PRICE_DECIMALS = 4
+
+
 @dataclass(frozen=True)
 class Order:
     asin: str
@@ -33,14 +36,34 @@ class Order:
         return str(self.purchase_url).strip().rstrip("/")
 
     @property
+    def effective_lot_size(self) -> int:
+        return max(int(self.lot_size or 1), 1)
+
+    @property
+    def is_lot_priced(self) -> bool:
+        # 1688 の規格は「12*20(100个)」のようにロット（袋）単位で売られ、単価もその1袋分。
+        # 星球彩印のような印刷依頼は 1688 ではなく規格マッチも効かないので、枚数で伝える。
+        return self.effective_lot_size > 1 and "1688.com" in self.normalized_purchase_url
+
+    @property
+    def form_quantity(self) -> int:
+        # フォームの数量欄は 1688 の販売単位で読まれる。枚数を入れると桁が違う発注に見える。
+        if not self.is_lot_priced:
+            return self.order_quantity
+        return self.order_quantity // self.effective_lot_size
+
+    @property
     def unit_price_for_form(self) -> str:
         if self.unit_price is None:
             return ""
         if self.unit_price <= 0:
             return ""
+        # 数量をロット数で入れるので、単価もロット単価（＝1688の規格単価）に戻す
+        multiplier = self.effective_lot_size if self.is_lot_priced else 1
+        lot_unit_price = round(float(self.unit_price) * multiplier, UNIT_PRICE_DECIMALS)
         # フォーム入力は文字列でOK
-        if float(self.unit_price).is_integer():
-            return str(int(self.unit_price))
-        return str(self.unit_price)
+        if lot_unit_price.is_integer():
+            return str(int(lot_unit_price))
+        return str(lot_unit_price)
 
 

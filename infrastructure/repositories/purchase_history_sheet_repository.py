@@ -2,6 +2,12 @@ from __future__ import annotations
 
 from infrastructure.repositories.base_sheets_repository import BaseSheetsRepository
 from domain.value_objects.purchase_history import PurchaseHistoryItem
+from usecases.last_orders import LastOrder, build_last_orders
+from gspread.utils import rowcol_to_a1
+
+
+HISTORY_HEADERS = ("発注資材名称", "注文日", "注文番号", "個数", "残量")
+HISTORY_FIRST_HEADER = HISTORY_HEADERS[0]
 
 
 class SheetsPurchaseHistoryRepository(BaseSheetsRepository):
@@ -10,30 +16,25 @@ class SheetsPurchaseHistoryRepository(BaseSheetsRepository):
         self.sheet_url = sheet_url
         self.sheet_name = sheet_name
 
+    def last_orders(self) -> dict[str, LastOrder]:
+        return build_last_orders(self._history_rows())
+
     def latest_quantity_by_material(self) -> dict[str, int]:
+        return {name: last_order.quantity for name, last_order in self.last_orders().items()}
+
+    def _history_rows(self) -> list[tuple[str, str, str, str]]:
         worksheet = self.open_worksheet(self.sheet_url, self.sheet_name)
         data = worksheet.get_all_values()
         if len(data) < 2:
-            return {}
+            return []
 
         headers = [str(h).strip() for h in data[1]]
-        idx_name = headers.index("発注資材名称")
-        idx_order_number = headers.index("注文番号")
-        idx_quantity = headers.index("個数")
-
-        # 注文日は「9/17」「2026-07-29」が混在していて日付順に並べられない。
-        # ログは発注のたびに末尾へ追記されるため、行の並び順を新しさとして扱う。
-        latest: dict[str, int] = {}
-        for row in data[2:]:
-            if len(row) <= max(idx_name, idx_order_number, idx_quantity):
-                continue
-            name = str(row[idx_name]).strip()
-            order_number = str(row[idx_order_number]).strip()
-            quantity = str(row[idx_quantity]).strip()
-            if not name or not order_number or not quantity:
-                continue
-            latest[name] = int(float(quantity))
-        return latest
+        indices = [headers.index(name) for name in ("発注資材名称", "注文日", "注文番号", "個数")]
+        return [
+            tuple(str(row[i]) for i in indices)
+            for row in data[2:]
+            if len(row) > max(indices)
+        ]
 
     def append(self, item: PurchaseHistoryItem) -> None:
         worksheet = self.open_worksheet(self.sheet_url, self.sheet_name)
@@ -41,17 +42,17 @@ class SheetsPurchaseHistoryRepository(BaseSheetsRepository):
         if len(data) < 2:
             raise Exception("シートに列名がありません（2行目にヘッダーが必要です）")
 
-        headers = data[1]
-
-        start_col_idx = 25  # Z列 (0-index)
-        end_col_idx_inclusive = 29  # AD列 (0-index)
-        if len(headers) <= end_col_idx_inclusive:
-            raise Exception(f"シートの列数が不足しています。必要: {end_col_idx_inclusive + 1}列以上, 実際: {len(headers)}列")
-
-        header_slice = [str(h).strip() for h in headers[start_col_idx : end_col_idx_inclusive + 1]]
+        headers = [str(h).strip() for h in data[1]]
+        start_col_idx, end_col_idx_inclusive = self._find_history_column_span(headers)
+        header_slice = headers[start_col_idx : end_col_idx_inclusive + 1]
 
         start_row = 3
-        range_values = worksheet.get(f"Z{start_row}:AD{worksheet.row_count}")
+        has_existing_rows = worksheet.row_count >= start_row
+        range_values = (
+            worksheet.get(self._block_range(start_col_idx, end_col_idx_inclusive, start_row, worksheet.row_count))
+            if has_existing_rows
+            else []
+        )
 
         last_filled_offset = -1
         for idx, row in enumerate(range_values):
@@ -86,5 +87,19 @@ class SheetsPurchaseHistoryRepository(BaseSheetsRepository):
                     break
             row_values.append(matched)
 
-        worksheet.update(f"Z{target_row}:AD{target_row}", [row_values])
+        worksheet.update(self._block_range(start_col_idx, end_col_idx_inclusive, target_row, target_row), [row_values])
 
+    @staticmethod
+    def _find_history_column_span(headers: list[str]) -> tuple[int, int]:
+        # 列位置を直書きすると、左側に列が増えたときに黙って別の列へ書き込む。
+        # 2026-09-21 に個数（AE列）が範囲外になり、発注ログの個数が空で記録された。
+        if HISTORY_FIRST_HEADER not in headers:
+            raise Exception(f"購入履歴の列が見つかりません: {HISTORY_FIRST_HEADER}")
+        indices = [headers.index(name) for name in HISTORY_HEADERS if name in headers]
+        return min(indices), max(indices)
+
+    @staticmethod
+    def _block_range(start_col_idx: int, end_col_idx_inclusive: int, start_row: int, end_row: int) -> str:
+        start_a1 = rowcol_to_a1(start_row, start_col_idx + 1)
+        end_a1 = rowcol_to_a1(end_row, end_col_idx_inclusive + 1)
+        return f"{start_a1}:{end_a1}"
