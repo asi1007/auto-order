@@ -52,6 +52,6 @@ class TestLoginWaitsForForm:
         with patch("infrastructure.order_automation.time.sleep"):
             assert automation.login() is True
 
-        assert page.filled['input[type="text"]'] == "a@example.com"
+        assert page.filled['input[type="email"]'] == "a@example.com"
         assert page.filled['input[type="password"]'] == "pw"
         assert automation.is_logged_in

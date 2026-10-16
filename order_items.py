@@ -9,6 +9,7 @@ from infrastructure import (
     record_purchase_management,
 )
 from infrastructure.repositories import BaseSheetsRepository, SheetsSalesSheetRepository
+from domain.entities.order_group import OrderGroup
 
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,18 @@ def _report_spec_questions(automation: OrderAutomation) -> None:
         logger.error("  1688側の候補 %s件:", len(question.candidates))
         for candidate in question.candidates:
             logger.error("    - %s", candidate)
+    logger.error("=" * 60)
+
+
+def _report_failed_groups(results: list[OrderGroup]) -> None:
+    failed = [group for group in results if group.error]
+    if not failed:
+        return
+    logger.error("=" * 60)
+    logger.error("発注できなかったグループ %s件（発注数は残っているので、原因を直して再実行する）", len(failed))
+    for group in failed:
+        asins = ", ".join(sorted({order.asin for order in group.order_group}))
+        logger.error("  %s: %s", asins, group.error)
     logger.error("=" * 60)
 
 
@@ -65,6 +78,7 @@ def order_items():
         chatwork_client.send_notifications_for_order_groups(order_groups)
 
         _report_spec_questions(automation)
+        _report_failed_groups(results)
 
     except NoOrderDataException:
         return

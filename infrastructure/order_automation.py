@@ -11,6 +11,7 @@ import os
 from domain.entities.order_group import OrderGroup
 from domain.entities.order import Order
 from domain.value_objects.balance import Balance
+from domain.value_objects.order_submission import OrderSubmission, is_order_submit_request
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page, Locator
@@ -63,6 +64,14 @@ class SpecMatchRequiredError(Exception):
         super().__init__(
             f"規格を特定できません（ASIN={question.asin} 指定={question.desired!r} 候補={question.candidates}）"
         )
+
+
+class OrderRejectedError(Exception):
+    # YP が注文作成 API で断ったときに送出する。不成立が確定しているので、
+    # 「注文番号が取れない」ケースと違って二重発注の心配はない。
+    def __init__(self, message: str) -> None:
+        self.reason = message
+        super().__init__(f"YP が注文を拒否しました: {message}")
 
 
 def sync_playwright():  # pragma: no cover
@@ -147,7 +156,7 @@ class OrderAutomation:
     def _fill_login_form(self) -> None:
         # QuasarのSPAで描画が遅れると fill が即タイムアウトする。入力欄の出現を待ってから入れる
         for selector, value in (
-            ('input[type="text"]', self.email),
+            ('input[type="email"]', self.email),
             ('input[type="password"]', self.password),
         ):
             self.page.wait_for_selector(selector, timeout=LOGIN_FORM_TIMEOUT_MS)
@@ -617,12 +626,31 @@ class OrderAutomation:
         for txt in ("確定", "OK", "確認", "決済", "提出", "送信", "はい"):
             btn = dialog.locator(f'button:has-text("{txt}")')
             if btn.count() > 0:
-                btn.first.click()
+                submission = self._click_and_read_submission(page, btn.first)
                 page.wait_for_load_state("networkidle", timeout=30000)
                 time.sleep(3)
+                if submission is not None and not submission.accepted:
+                    raise OrderRejectedError(submission.message)
                 self.logger.info("    ✓ 注文が送信されました（dialog button: %s）", txt)
                 return
         raise Exception("確認ダイアログ内に確定ボタンが見つかりませんでした")
+
+    def _click_and_read_submission(self, page: Page, button: "Locator") -> Optional[OrderSubmission]:
+        # 応答を読めなくても発注は止めない。成否は従来どおり注文番号の更新で判定する
+        clicked = False
+        try:
+            with page.expect_response(
+                lambda r: is_order_submit_request(r.request.method, r.url), timeout=30000
+            ) as response_info:
+                button.click()
+                clicked = True
+            body = response_info.value.json()
+        except Exception as e:
+            if not clicked:
+                raise
+            self.logger.warning("    注文作成APIの応答を読めませんでした: %s", e)
+            return None
+        return OrderSubmission.from_response(body)
 
     def _confirm_and_submit_order(self, page: Page, pre_submit_latest: Optional[str] = None) -> Optional[str]:
         """新UIフロー（2026-05〜）:
@@ -662,6 +690,8 @@ class OrderAutomation:
             # 確認ダイアログが出る場合のみ確定。出なければ既に注文成立 (success page or list)。
             try:
                 self._click_dialog_confirm(page)
+            except OrderRejectedError:
+                raise
             except Exception:
                 page.wait_for_load_state("networkidle", timeout=15000)
                 time.sleep(2)
