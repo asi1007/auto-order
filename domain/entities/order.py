@@ -46,6 +46,13 @@ class Order:
         return self.effective_lot_size > 1 and "1688.com" in self.normalized_purchase_url
 
     @property
+    def form_spec_name(self) -> str:
+        # 新UI（2026-06〜）では「商品仕様」が必須項目。空なら商品名を流用してフォーム送信を通す。
+        # 仕入情報シートは選択軸（款式 × サイズ）ごとに改行して持つので、1行に並べ直す
+        axes = [line.strip() for line in str(self.color_size_spec or "").splitlines() if line.strip()]
+        return " ".join(axes) or self.product_name
+
+    @property
     def form_quantity(self) -> int:
         # フォームの数量欄は 1688 の販売単位で読まれる。枚数を入れると桁が違う発注に見える。
         if not self.is_lot_priced:

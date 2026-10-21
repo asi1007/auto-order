@@ -62,6 +62,17 @@ Chatwork で「発注しました」と返信済みかを確認し、未対応�
 
 処理済みの記録は `.material_request_state.json`（git 管理外）。**このファイルを消すと過去の依頼を再度発注しかねない**ので消さない。
 
+### 【2026-10-21〜】YP へのログインは Chrome でしかできない
+
+YP のログインに Cloudflare Turnstile が付き、`check_balance.py` / `order_items.py` /
+`order_packing_materials.py` はどれもログインでタイムアウトする。
+
+- **商品発注（Step 1・2）は `/order-items` の「画面操作は claude-in-chrome で行う」に従う。** 残高もそこで Chrome から読む
+- **梱包材発注（Step 3）の Chrome 手順はまだ無い。** `order_packing_materials.py` の画面操作を Chrome で
+  再現したことがないので、進め方をユーザーに確認する
+
+以下の Step 1〜3 のスクリプト手順は、Turnstile が外れたときのために残している。
+
 ### 1. 残高確認【発注前に必ず実行】
 
 

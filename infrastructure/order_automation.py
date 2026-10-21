@@ -517,10 +517,7 @@ class OrderAutomation:
 
             self._fill_placeholder_nth(page, self.PLACEHOLDER_URL, idx, order_info.purchase_url)
             self._fill_placeholder_nth(page, self.PLACEHOLDER_PRODUCT_NAME, idx, order_info.product_name)
-            # 新UI（2026-06〜）では「商品仕様」が必須項目になった。
-            # color_size_spec があればそれを入れ、空なら product_name を流用してフォーム送信を通す。
-            spec_value = order_info.color_size_spec or order_info.product_name
-            self._fill_placeholder_nth(page, self.PLACEHOLDER_SPEC_NAME, idx, spec_value)
+            self._fill_placeholder_nth(page, self.PLACEHOLDER_SPEC_NAME, idx, order_info.form_spec_name)
             self._fill_placeholder_nth(page, self.PLACEHOLDER_QUANTITY, idx, str(order_info.form_quantity))
             if order_info.unit_price_for_form:
                 self._fill_placeholder_nth(
