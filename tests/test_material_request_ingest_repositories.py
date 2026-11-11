@@ -41,6 +41,18 @@ class TestPackingMaterialsSheetRepositoryMaterialRows:
         ]
         assert rows[0].dimension_values == frozenset({6.0, 13.0, 5.0})
 
+    def test_現在取扱列で現行資材と旧資材を区別する(self) -> None:
+        worksheet = Mock()
+        worksheet.get_all_values.return_value = [
+            ["現在\n取扱", "資材名称", "詳細", "ロットサイズ", "発注数"],
+            ["◯", "A3アクリル段ボール", "47*35*2", "1", ""],
+            ["", "A3アクリル段ボールold", "500*400*100", "1", ""],
+        ]
+        repo = SheetsPackingMaterialsSheetRepository("dummy.json", client=Mock())
+        repo.open_worksheet = Mock(return_value=worksheet)
+        rows = repo.read_material_rows(_SHEET_URL)
+        assert [row.active for row in rows] == [True, False]
+
     def test_指定した行の発注数列だけを更新する(self) -> None:
         worksheet = _packing_worksheet()
         repo = SheetsPackingMaterialsSheetRepository("dummy.json", client=Mock())

@@ -75,3 +75,25 @@ class TestMaterialMatcher:
 
         assert match.is_unique
         assert match.rows[0].name == "OPP袋6"
+
+    def test_A3ケースは資材名とカテゴリで特定する(self, matcher: MaterialMatcher) -> None:
+        match = matcher.match(_token("A3"), ("ダンボール",))
+        assert match.is_unique
+        assert match.rows[0].name == "A3アクリル段ボール"
+
+    def test_紙規格の数字を他の規格へ部分一致させない(self, matcher: MaterialMatcher) -> None:
+        assert matcher.match(_token("A30"), ("ダンボール",)).rows == ()
+
+    def test_紙規格だけでは複数資材を勝手に選ばない(self) -> None:
+        matcher = MaterialMatcher([
+            MaterialRow(3, "A3アクリル段ボール", "47*35*2"),
+            MaterialRow(4, "A3プチプチ", "50*40"),
+        ])
+        assert not matcher.match(_token("A3"), ()).is_unique
+
+    def test_取扱終了した旧資材は紙規格の候補に含めない(self) -> None:
+        matcher = MaterialMatcher([
+            MaterialRow(3, "A3アクリル段ボール", "47*35*2"),
+            MaterialRow(4, "A3アクリル段ボールold", "500*400*100", active=False),
+        ])
+        assert matcher.match(_token("A3"), ("ダンボール",)).is_unique

@@ -56,6 +56,9 @@ class IngestMaterialRequests:
         written = self._packing_repository.set_order_quantities(
             self._packing_sheet_url, quantity_by_row, sheet_name=self._packing_sheet_name
         )
+        self._store.set_material_request_ids({
+            order.material.name: order.request.message_id for order in plan.orders
+        })
         resolved_message_ids = list(plan.resolved_message_ids)
         if resolved_message_ids:
             self._store.mark_processed(resolved_message_ids)

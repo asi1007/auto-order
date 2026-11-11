@@ -233,6 +233,7 @@ def record_purchase_management(
     management_sheet_url: str,
     order_groups: list[OrderGroup],
     management_sheet_name: str | None = None,
+    *, update_existing: bool = False,
 ) -> None:
     assert credentials_file, "credentials_fileは必須です"
     assert management_sheet_url, "management_sheet_urlは必須です"
@@ -272,9 +273,14 @@ def record_purchase_management(
         total_recorded = 0
         for item in merged_items:
             try:
-                repository.append(item)
+                if update_existing:
+                    repository.upsert(item)
+                else:
+                    repository.append(item)
                 total_recorded += 1
             except Exception as e:
+                if update_existing:
+                    raise
                 logger.warning(
                     "仕入管理の記録に失敗しました（ASIN: %s）: %s",
                     getattr(item, "asin", "不明"),
@@ -285,5 +291,7 @@ def record_purchase_management(
         logger.info("✓ %s件の仕入管理を記録しました", total_recorded)
     except Exception as e:
         logger.error("仕入管理の記録中にエラーが発生しました: %s", e)
+        if update_existing:
+            raise
 
 

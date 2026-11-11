@@ -92,6 +92,39 @@ class SheetsPurchaseManagementRepository(BaseSheetsRepository):
         if filter_view_requests:
             self._execute_batch_update(self._spreadsheet, filter_view_requests)
 
+    def upsert(self, item: PurchaseManagementItem) -> None:
+        headers = self._header_cells
+        asin_column = self._find_column_index(headers, "ASIN")
+        order_column = self._find_column_index(headers, "注文番号")
+        if asin_column is None or order_column is None:
+            raise ValueError("仕入管理にASIN・注文番号列が必要です")
+        numbers = {number.strip() for number in item.order_number.splitlines() if number.strip()}
+        if not numbers or not item.asin:
+            raise ValueError("仕入管理への記録にはASIN・注文番号が必要です")
+        matching_rows: list[int] = []
+        values = self._worksheet.get_all_values()
+        for number, row in enumerate(values[self.HEADER_ROW:], self.HEADER_ROW + 1):
+            if len(row) <= max(asin_column, order_column) or row[asin_column].strip() != item.asin:
+                continue
+            recorded_numbers = {value.strip() for value in row[order_column].splitlines() if value.strip()}
+            if numbers & recorded_numbers:
+                if not recorded_numbers <= numbers:
+                    raise ValueError(f"行{number}に今回の記録に含まれない注文があります")
+                matching_rows.append(number)
+        if len(matching_rows) > 1:
+            raise ValueError(f"同じ発注の仕入管理行が複数あります: {matching_rows}")
+        if not matching_rows:
+            self.append(item)
+            return
+        target_row = matching_rows[0]
+        mapping = self._create_value_mapping(item)
+        updates = [
+            {"range": rowcol_to_a1(target_row, index + 1), "values": [[mapping[header]]]}
+            for index, header in enumerate(headers)
+            if header in mapping and header not in self.FORMULA_ONLY_COLUMNS
+        ]
+        self._worksheet.batch_update(updates, value_input_option="USER_ENTERED")
+
     def _build_row_values(self, item: PurchaseManagementItem, header_cells: list[str]) -> list[Any]:
         value_by_header = self._create_value_mapping(item)
         row_values: list[Any] = []

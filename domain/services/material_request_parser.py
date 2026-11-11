@@ -5,8 +5,10 @@ import unicodedata
 
 from domain.services.material_request_rules import (
     CATEGORY_MESSAGE_KEYWORDS,
+    PAPER_SIZE_PATTERN,
     REQUEST_KEYWORDS,
     SHORTAGE_KEYWORDS,
+    SHORTAGE_REPORT_PATTERN,
 )
 from domain.value_objects.material_request import MaterialRequest, SizeToken
 
@@ -45,7 +47,16 @@ class MaterialRequestParser:
     def _is_material_shortage_request(text: str) -> bool:
         has_shortage = any(keyword in text for keyword in SHORTAGE_KEYWORDS)
         has_request = any(keyword in text for keyword in REQUEST_KEYWORDS)
-        return has_shortage and has_request
+        has_named_shortage = any(
+            SHORTAGE_REPORT_PATTERN.search(sentence) is not None
+            and any(
+                keyword in sentence.lower()
+                for keywords in CATEGORY_MESSAGE_KEYWORDS.values()
+                for keyword in keywords
+            )
+            for sentence in re.split(r"[。！？\n]", text)
+        )
+        return has_shortage and (has_request or has_named_shortage)
 
     @staticmethod
     def _extract_size_tokens(text: str) -> tuple[SizeToken, ...]:
@@ -55,6 +66,11 @@ class MaterialRequestParser:
             values = frozenset(float(v) for v in _NUMBER_PATTERN.findall(token_text))
             if len(values) >= _MINIMUM_DIMENSION_COUNT:
                 tokens.append(SizeToken(text=token_text, values=values))
+        if not tokens:
+            tokens.extend(
+                SizeToken(text=match.group(0).upper(), values=frozenset())
+                for match in PAPER_SIZE_PATTERN.finditer(text)
+            )
         return tuple(tokens)
 
     @staticmethod

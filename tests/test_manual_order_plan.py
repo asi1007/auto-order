@@ -53,3 +53,46 @@ class TestFormLines:
 
         assert line.quantity == 1
         assert line.unit_price == "5"
+
+
+class TestFindCompletedGroups:
+    def test_collects_shared_asin_orders_without_losing_components(self) -> None:
+        from usecases.manual_order_plan import completed_order_groups
+
+        main = [_order('A'), _order('B')]
+        wire = [_order('A', url='wire')]
+        result = completed_order_groups([main, wire], [('Y1', {'A', 'B'}), ('Y2', {'A'})])
+        assert [(g.order_number, g.order_group) for g in result] == [('Y1', main), ('Y2', wire)]
+
+    def test_rejects_missing_shared_component_before_clearing_quantity(self) -> None:
+        from usecases.manual_order_plan import completed_order_groups
+
+        with pytest.raises(ValueError):
+            completed_order_groups([[_order('A'), _order('B')], [_order('A', url='wire')]], [('Y1', {'A', 'B'})])
+
+    def test_rejects_duplicate_order_number(self) -> None:
+        from usecases.manual_order_plan import completed_order_groups
+
+        with pytest.raises(ValueError):
+            completed_order_groups([[_order('A')], [_order('B')]], [('Y1', {'A'}), ('Y1', {'B'})])
+
+class TestConfirmedPurchaseUrls:
+    def test_distinguishes_same_asin_components_by_confirmed_purchase_url(self) -> None:
+        from usecases.manual_order_plan import completed_order_groups
+
+        main = [_order('A', url='main')]
+        wire = [_order('A', url='wire')]
+        result = completed_order_groups(
+            [main, wire], [('Y2', {'A'}), ('Y1', {'A'})],
+            purchase_urls_by_number={'Y1': 'main', 'Y2': 'wire'},
+        )
+        assert [(g.order_number, g.order_group) for g in result] == [('Y2', wire), ('Y1', main)]
+
+    def test_does_not_clear_quantity_when_only_one_component_is_confirmed(self) -> None:
+        from usecases.manual_order_plan import completed_order_groups
+
+        with pytest.raises(ValueError):
+            completed_order_groups(
+                [[_order('A', url='main')], [_order('A', url='wire')]], [('Y1', {'A'})],
+                purchase_urls_by_number={'Y1': 'main'},
+            )

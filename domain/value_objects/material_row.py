@@ -15,6 +15,7 @@ class MaterialRow:
     name: str
     detail: str
     lot_size: int = 1
+    active: bool = True
 
     @cached_property
     def dimension_values(self) -> frozenset[float]:

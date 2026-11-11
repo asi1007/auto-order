@@ -93,6 +93,7 @@ class TestIngestMaterialRequests:
             _SHEET_URL, {26: 3000}, sheet_name="使用資材"
         )
         store.mark_processed.assert_called_once_with(["new"])
+        store.set_material_request_ids.assert_called_once_with({"2L特注ダンボール": "new"})
 
     def test_保留のみの計画では何も書き込まず処理済みにもしない(self) -> None:
         body = "6*13のOPP袋が在庫不足ので、再注文してお願いいたします。"

@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 from domain.value_objects.ingest_plan import IngestPlan
 from infrastructure.chatwork_client import ChatworkClient
-from infrastructure.processed_message_store import ProcessedMessageStore
+from infrastructure.processed_message_store import MATERIAL_REQUEST_STATE_FILE, ProcessedMessageStore
 from infrastructure.repositories.packing_materials_sheet_repository import (
     SheetsPackingMaterialsSheetRepository,
 )
@@ -17,9 +17,6 @@ from infrastructure.repositories.purchase_history_sheet_repository import (
 from usecases.ingest_material_requests import IngestMaterialRequests
 
 logger = logging.getLogger(__name__)
-
-_STATE_FILE = ".material_request_state.json"
-
 
 def build_usecase(order_quantity_overrides: dict[str, int]) -> IngestMaterialRequests:
     load_dotenv()
@@ -36,7 +33,7 @@ def build_usecase(order_quantity_overrides: dict[str, int]) -> IngestMaterialReq
         history_repository=SheetsPurchaseHistoryRepository(
             credentials_file, history_sheet_url, history_sheet_name
         ),
-        store=ProcessedMessageStore(_STATE_FILE),
+        store=ProcessedMessageStore(MATERIAL_REQUEST_STATE_FILE),
         room_id=room_id,
         packing_sheet_url=packing_sheet_url,
         packing_sheet_name=packing_sheet_name,

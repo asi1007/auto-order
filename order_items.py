@@ -54,14 +54,18 @@ def order_items():
         # グループが成立するたびに記録し、発注数も消す。
         # 全部終わってからまとめて行うと、途中で落ちたときに成立済みの注文が
         # 仕入管理シートに一切残らず、発注数も残るので二重発注の危険がある（2026-09-16）
-        def _record_one(result) -> None:
+        completed_groups: list[OrderGroup] = []
+
+        def _record_one(result: OrderGroup) -> None:
             if not result.order_number:
                 return
+            completed_groups.append(result)
             record_purchase_management(
                 config.credentials_file,
                 config.purchase_management_sheet_url,
-                [result],
+                completed_groups,
                 config.purchase_management_sheet_name,
+                update_existing=True,
             )
             asins = sorted({
                 str(order.asin).strip()

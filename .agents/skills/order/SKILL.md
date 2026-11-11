@@ -1,6 +1,6 @@
 ---
+name: order
 description: /order - イーウーパスポートで商品と梱包材を両方自動発注する
-alwaysApply: false
 ---
 
 # /order コマンド
@@ -60,6 +60,8 @@ cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/
 Chatwork で「発注しました」と返信済みかを確認し、未対応の依頼が残る日を境にする。
 2026-08-18 の導入時は `--seed-before 2026-08-17` で 4件を消化し、未対応の 08/17 の OPP袋依頼だけを残した。
 
+ユーザーが特定の依頼を「発注しない」と明示した場合は、その依頼だけを `ProcessedMessageStore.mark_processed([message_id])` で処理済みにし、次回以降の再提示を防ぐ。依頼本文・日時・対象資材を確認し、同じメッセージに別の未対応資材が含まれる場合はメッセージ全体を処理済みにしない。資材そのものを恒久的に除外せず、新しい依頼は通常どおり確認する。全件を消化する `--seed` は使わない。
+
 処理済みの記録は `.material_request_state.json`（git 管理外）。**このファイルを消すと過去の依頼を再度発注しかねない**ので消さない。
 
 ### 【2026-10-21〜】YP へのログインは Chrome でしかできない
@@ -67,7 +69,7 @@ Chatwork で「発注しました」と返信済みかを確認し、未対応�
 YP のログインに Cloudflare Turnstile が付き、`check_balance.py` / `order_items.py` /
 `order_packing_materials.py` はどれもログインでタイムアウトする。
 
-- **商品発注（Step 1・2）は `/order-items` の「画面操作は claude-in-chrome で行う」に従う。** 残高もそこで Chrome から読む
+- **商品発注（Step 1・2）は `/order-items` の「Pythonでのセッション再利用」を優先する。** headlessで試し、認証で失敗した場合だけChrome拡張接続からセッションを引き継いでheadlessへ戻す。引き継げない場合は同スキルのChrome手順に従う
 - **梱包材発注（Step 3）の Chrome 手順はまだ無い。** `order_packing_materials.py` の画面操作を Chrome で
   再現したことがないので、進め方をユーザーに確認する
 
@@ -104,6 +106,8 @@ cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/
 結果をユーザーに報告する。
 
 ### 3. 梱包材発注
+
+倉庫への完了通知は、[order-packing](../order-packing/SKILL.md) の「倉庫への発注完了通知」に従い、元の補充依頼への返信として送る。
 
 ```bash
 cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/python order_packing_materials.py
@@ -145,9 +149,9 @@ cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/
 
 ## 報告フォーマット指針
 
-商品発注の報告では、実行ログに出力される `product_name`（中国語の仕入情報題名）を使わず、**売上/日シートの`商品名`列（H列）の日本語名** をASINで引いて報告する。詳細は `/order-items` スキル参照。
+商品発注の承認依頼と結果報告は、[order-items](../order-items/SKILL.md) の「発注前の詳細表示」を正本とする。統合コマンドでも明細を省略しない。商品名は売上/日シートH列の日本語名を使う。
 
-梱包材発注の `資材名称` は元から日本語のため、そのまま使う。
+梱包材の詳細表示は [order-packing](../order-packing/SKILL.md) の「発注前の詳細表示」に従う。
 
 ## 仕入管理シートへの単発追記（過去の発注を後から記録する場合）
 

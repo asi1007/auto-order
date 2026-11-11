@@ -19,6 +19,11 @@ class SheetsPackingMaterialsSheetRepository(BaseSheetsRepository):
         idx_detail = self._find_column_index(data[header_idx], "詳細")
         idx_lot = self._find_column_index(data[header_idx], "ロットサイズ")
 
+        idx_active = next((
+            i for i, name in enumerate(data[header_idx])
+            if "".join(str(name).split()) == "現在取扱"
+        ), None)
+
         rows: list[MaterialRow] = []
         for row_num_1based, row in enumerate(data[header_idx + 1 :], start=header_idx + 2):
             name = str(row[idx_name]).strip() if idx_name < len(row) else ""
@@ -30,6 +35,7 @@ class SheetsPackingMaterialsSheetRepository(BaseSheetsRepository):
                     row_number=row_num_1based,
                     name=name,
                     detail=detail,
+                    active=(idx_active is None or (idx_active < len(row) and bool(row[idx_active].strip()))),
                     lot_size=self._to_lot_size(row[idx_lot] if idx_lot < len(row) else ""),
                 )
             )

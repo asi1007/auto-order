@@ -101,3 +101,59 @@ class TestMaterialRequestParser:
 
         assert request is not None
         assert request.size_tokens == ()
+
+    def test_在庫が無いことをいなくてと表現した依頼を取り込む(self) -> None:
+        request = self.parser.parse(
+            message_id="2144367739626983424",
+            sent_at=1787030820,
+            body=(
+                "[To:5437457]和田　篤さん\nお世話になっております。\n"
+                "この分は注文しますか。\n今商品梱包がいなくて、再注文してお願いいたします。"
+            ),
+        )
+
+        assert request is not None
+
+    def test_在庫0の表記を在庫切れとして取り込む(self) -> None:
+        request = self.parser.parse(
+            message_id="2",
+            sent_at=0,
+            body="22x22cmのケースは今在庫0です。再注文してお願いいたします。",
+        )
+
+        assert request is not None
+        assert "ダンボール" in request.categories
+
+    def test_全部使い切った旨の連絡を在庫切れとして取り込む(self) -> None:
+        request = self.parser.parse(
+            message_id="3",
+            sent_at=0,
+            body="30*35のプチプチは前回全部使いました。再注文してお願いいたします。",
+        )
+
+        assert request is not None
+        assert "プチプチ" in request.categories
+
+    def test_人がいない旨の連絡は資材依頼として取り込まない(self) -> None:
+        request = self.parser.parse(
+            message_id="4",
+            sent_at=0,
+            body="担当者がいなくて、確認してお願いいたします。",
+        )
+
+        assert request is None
+
+    def test_A3ケースの不足連絡は再注文の文言なしでも取り込む(self) -> None:
+        request = self.parser.parse("a3", 0, "A3のケースも足りないです。今在庫100個ぐらいです。")
+        assert request is not None
+        assert [token.text for token in request.size_tokens] == ["A3"]
+        assert "ダンボール" in request.categories
+
+    def test_資材名のない不足連絡は取り込まない(self) -> None:
+        assert self.parser.parse("other", 0, "A3の商品が足りないです。") is None
+
+    def test_別の文の部品不足とケース説明を補充依頼にしない(self) -> None:
+        assert self.parser.parse("other", 0, "A4のケースで梱包してください。\n部品が不足しています。") is None
+
+    def test_日本側の不足分発送指示は倉庫補充依頼にしない(self) -> None:
+        assert self.parser.parse("own", 0, "A4の箱は日本側に600枚あるため、不足分の200枚を自宅へ発送してください。") is None

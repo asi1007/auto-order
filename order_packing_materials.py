@@ -7,6 +7,8 @@ from domain.entities.order import Order
 from infrastructure.chatwork_client import ChatworkClient
 from infrastructure.repositories.purchase_history_sheet_repository import SheetsPurchaseHistoryRepository
 from usecases.last_orders import format_last_orders
+from domain.entities.order_group import OrderGroup
+from infrastructure.processed_message_store import MATERIAL_REQUEST_STATE_FILE, ProcessedMessageStore
 
 
 logger = logging.getLogger(__name__)
@@ -16,7 +18,10 @@ WAREHOUSE_ACCOUNT_ID = "986396"
 WAREHOUSE_ACCOUNT_NAME = "徐雪蘭"
 
 
-def build_material_order_report(order_groups) -> str | None:
+def build_material_order_report(
+    order_groups: list[OrderGroup], *, reply_message_id: str | None = None,
+    room_id: str = "397092794",
+) -> str | None:
     lines = [
         f"・{order.material_name or order.asin}（{_report_quantity(order)}）{group.order_number}"
         for group in order_groups
@@ -28,7 +33,8 @@ def build_material_order_report(order_groups) -> str | None:
 
     return "\n".join(
         [
-            f"[To:{WAREHOUSE_ACCOUNT_ID}]{WAREHOUSE_ACCOUNT_NAME}さん",
+            (f"[rp aid={WAREHOUSE_ACCOUNT_ID} to={room_id}-{reply_message_id}]"
+             if reply_message_id else f"[To:{WAREHOUSE_ACCOUNT_ID}]{WAREHOUSE_ACCOUNT_NAME}さん"),
             "お世話になっております。",
             "下記の資材を発注しました。",
             "",
@@ -92,18 +98,33 @@ def convert_packing_materials_to_order_format(packing_materials_item) -> Order:
     return order
 
 
-def notify_material_order_to_warehouse(order_groups) -> bool:
-    report = build_material_order_report(order_groups)
-    if not report:
-        return False
-
+def notify_material_order_to_warehouse(
+    order_groups: list[OrderGroup], *, store: ProcessedMessageStore | None = None,
+) -> bool:
+    store = store if store is not None else ProcessedMessageStore(MATERIAL_REQUEST_STATE_FILE)
+    targets = store.material_request_ids()
+    replies: dict[str | None, list[OrderGroup]] = {}
+    for result in order_groups:
+        if not result.order_number:
+            continue
+        for order in result.order_group:
+            target = targets.get(order.material_name or order.asin)
+            replies.setdefault(target, []).append(OrderGroup(
+                order_group=[order], order_number=result.order_number,
+            ))
     client = ChatworkClient.from_env()
-    sent = client.post_message(client.default_room_id, report)
-    if sent:
-        logger.info("✓ Chatworkへ資材発注を報告しました")
-    else:
-        logger.warning("Chatworkへの資材発注報告に失敗しました")
-    return sent
+    all_sent = bool(replies)
+    for target, groups in replies.items():
+        report = build_material_order_report(groups, reply_message_id=target, room_id=client.default_room_id)
+        if report and client.post_message(client.default_room_id, report):
+            store.clear_material_request_ids([
+                order.material_name or order.asin for group in groups for order in group.order_group
+            ])
+            logger.info("✓ Chatworkへ資材発注を報告しました")
+        else:
+            all_sent = False
+            logger.warning("Chatworkへの資材発注報告に失敗しました")
+    return all_sent
 
 
 def get_packing_materials_order_data(credentials_file: str, packing_materials_url: str, sheet_name: str = None) -> list[Order]:
