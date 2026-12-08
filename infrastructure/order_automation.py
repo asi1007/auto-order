@@ -80,6 +80,15 @@ def sync_playwright():  # pragma: no cover
     return _sync_playwright()
 
 
+def parse_available_wallet_balance(rows: list[dict[str, object]]) -> Balance:
+    amounts = {
+        row["currency"]: float(str(row["available_balance"]))
+        for row in rows
+        if row.get("currency") in ("CNY", "JPY")
+    }
+    return Balance(cny=amounts["CNY"], jpy=amounts["JPY"])
+
+
 class OrderAutomation:
     FIELDS_PER_ROW = 6
     TD_INDEX_STORE_NAME = 0
@@ -342,6 +351,18 @@ class OrderAutomation:
             return 0
         cleaned = re.sub(r"[^\d]", "", text)
         return int(cleaned) if cleaned else 0
+
+    def fetch_available_balance(self) -> Balance:
+        with self.page.expect_response("**/api/client/wallets", timeout=15000) as pending:
+            self.page.goto(f"{BASE_URL}/home", wait_until="domcontentloaded", timeout=15000)
+
+        response = pending.value
+        if not response.ok:
+            raise RuntimeError("イーウーの残高照会に失敗しました")
+        payload = response.json()
+        if payload.get("status") is not True:
+            raise RuntimeError("イーウーの残高を確認できません")
+        return parse_available_wallet_balance(payload["data"])
 
     def fetch_balance(self) -> Balance:
         self._goto_with_retry(f"{BASE_URL}/home")

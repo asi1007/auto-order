@@ -2,9 +2,14 @@
 仕入情報シートのValueObject
 """
 
+from sales_data.domain.value_objects.purchase_yield import PurchaseYield, PURCHASE_YIELD_HEADER
+
 import pandas as pd
 from typing import Dict, List, Optional
 from dataclasses import dataclass
+
+
+SUPPLIER_PRIORITY_HEADER = "発注優先度"
 
 
 @dataclass(frozen=True)
@@ -19,7 +24,11 @@ class PurchaseInfoItem:
     chatwork_message: str = ""  # Chatwork文章
     chatwork_attachment: str = ""  # Chatwork添付
     
+    sales_units_per_purchase_unit: int = 1
+    supplier_priority: int | None = None
+
     def __post_init__(self):
+        PurchaseYield(self.sales_units_per_purchase_unit)
         if not self.asin or not self.asin.strip():
             raise ValueError("ASINは必須です")
         if not self.title or not self.title.strip():
@@ -84,6 +93,14 @@ class PurchaseInfoSheet:
     def get_by_asin(self, asin: str) -> List[PurchaseInfoItem]:
         return [item for item in self._items if item.asin == asin]
     
+    def get_order_items_by_asin(self, asin: str) -> list[PurchaseInfoItem]:
+        items = self.get_by_asin(asin)
+        first_rank = min(
+            (item.supplier_priority for item in items if item.supplier_priority is not None),
+            default=None,
+        )
+        return [item for item in items if item.supplier_priority in (None, first_rank)]
+
     def to_dataframe(self) -> pd.DataFrame:
         data = {
             'ASIN': [item.asin for item in self._items],
@@ -91,6 +108,8 @@ class PurchaseInfoSheet:
             '題名': [item.title for item in self._items],
             '色・サイズ等指定': [item.color_size_spec for item in self._items],
             '1商品辺り発注数': [item.quantity_per_item for item in self._items],
+            PURCHASE_YIELD_HEADER: [item.sales_units_per_purchase_unit for item in self._items],
+            SUPPLIER_PRIORITY_HEADER: [item.supplier_priority for item in self._items],
             '単価': [item.unit_price for item in self._items],
             'chatwork文章': [item.chatwork_message for item in self._items],
             'chatwork添付': [item.chatwork_attachment for item in self._items]
@@ -144,6 +163,17 @@ class PurchaseInfoSheet:
                 if price > 0:
                     bulk_discounts[col_name] = price
         
+        priority_value = row.get(SUPPLIER_PRIORITY_HEADER)
+        priority = None
+        if pd.notna(priority_value) and str(priority_value).strip():
+            try:
+                rank = float(priority_value)
+            except (ValueError, TypeError) as error:
+                raise ValueError(f"{asin} の発注優先度には正の整数を指定してください") from error
+            if not rank.is_integer() or rank < 1:
+                raise ValueError(f"{asin} の発注優先度には正の整数を指定してください")
+            priority = int(rank)
+
         return PurchaseInfoItem(
             asin=asin,
             title=title,
@@ -153,7 +183,9 @@ class PurchaseInfoSheet:
             unit_price=unit_price,
             bulk_discounts=bulk_discounts,
             chatwork_message=chatwork_message,
-            chatwork_attachment=chatwork_attachment
+            sales_units_per_purchase_unit=PurchaseYield.from_cell(row.get(PURCHASE_YIELD_HEADER)).sales_units,
+            chatwork_attachment=chatwork_attachment,
+            supplier_priority=priority,
         )
     
     @classmethod
@@ -161,7 +193,7 @@ class PurchaseInfoSheet:
         items = []
         
         # 基本列名
-        base_columns = ['ASIN', '購入先URL', '題名', '色・サイズ等指定', '1商品辺り発注数', '単価', 'chatwork文章', 'chatwork添付']
+        base_columns = [PURCHASE_YIELD_HEADER, SUPPLIER_PRIORITY_HEADER, 'ASIN', '購入先URL', '題名', '色・サイズ等指定', '1商品辺り発注数', '単価', 'chatwork文章', 'chatwork添付']
         
         # 数量割引列を特定（基本列以外）
         bulk_discount_columns = [col for col in df.columns if col not in base_columns]

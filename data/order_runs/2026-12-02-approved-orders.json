@@ -1,0 +1,40 @@
+{
+  "balance_before_cny": 12315.91,
+  "fx": 24.76,
+  "orders": [
+    {
+      "asin": "B0FR3CZRGP",
+      "purchase_url": "https://detail.1688.com/offer/583676735075.html",
+      "quantity": 15000,
+      "sales_quantity": 3000,
+      "unit_price": 0.12,
+      "subtotal": 1800,
+      "order_number": "Y0806-261202001",
+      "status": "処理待ち",
+      "recorded": true
+    },
+    {
+      "asin": "B0FHKXY8R8",
+      "purchase_url": "https://detail.1688.com/offer/566545047078.html",
+      "quantity": 1000,
+      "sales_quantity": 1000,
+      "unit_price": 1.4,
+      "subtotal": 1400,
+      "order_number": "Y0806-261202002",
+      "status": "処理待ち",
+      "recorded": true
+    },
+    {
+      "asin": "B0FL2B66F7",
+      "purchase_url": "https://detail.1688.com/offer/844581552014.html",
+      "quantity": 800,
+      "sales_quantity": 800,
+      "unit_price": 0.44,
+      "subtotal": 352,
+      "order_number": "Y0806-261202003",
+      "status": "処理待ち",
+      "recorded": true
+    }
+  ],
+  "balance_after_cny": 8763.91
+}

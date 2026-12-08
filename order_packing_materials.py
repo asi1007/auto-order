@@ -21,6 +21,7 @@ WAREHOUSE_ACCOUNT_NAME = "徐雪蘭"
 def build_material_order_report(
     order_groups: list[OrderGroup], *, reply_message_id: str | None = None,
     room_id: str = "397092794",
+    reply_message: dict | None = None,
 ) -> str | None:
     lines = [
         f"・{order.material_name or order.asin}（{_report_quantity(order)}）{group.order_number}"
@@ -35,6 +36,9 @@ def build_material_order_report(
         [
             (f"[rp aid={WAREHOUSE_ACCOUNT_ID} to={room_id}-{reply_message_id}]"
              if reply_message_id else f"[To:{WAREHOUSE_ACCOUNT_ID}]{WAREHOUSE_ACCOUNT_NAME}さん"),
+            *([f"[qt][qtmeta aid={reply_message['account']['account_id']} "
+               f"time={reply_message['send_time']}]{reply_message['body']}[/qt]"]
+              if reply_message is not None else []),
             "お世話になっております。",
             "下記の資材を発注しました。",
             "",
@@ -115,7 +119,15 @@ def notify_material_order_to_warehouse(
     client = ChatworkClient.from_env()
     all_sent = bool(replies)
     for target, groups in replies.items():
-        report = build_material_order_report(groups, reply_message_id=target, room_id=client.default_room_id)
+        original = client.get_message(client.default_room_id, target) if target else None
+        if target and original is None:
+            all_sent = False
+            logger.warning("引用元を取得できないため資材発注報告を保留しました")
+            continue
+        report = build_material_order_report(
+            groups, reply_message_id=target, room_id=client.default_room_id,
+            reply_message=original,
+        )
         if report and client.post_message(client.default_room_id, report):
             store.clear_material_request_ids([
                 order.material_name or order.asin for group in groups for order in group.order_group

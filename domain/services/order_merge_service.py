@@ -2,6 +2,7 @@
 発注情報をマージするService
 """
 
+from sales_data.domain.value_objects.purchase_yield import PurchaseYield
 from domain.entities.order import Order
 from domain.value_objects.sales_sheet import SalesSheet
 from domain.value_objects.purchase_info_sheet import PurchaseInfoSheet
@@ -15,7 +16,7 @@ class OrderMergeService:
         
         # ASINでマージ
         for sales_item in sales_sheet.items:
-            purchase_items = purchase_info_sheet.get_by_asin(sales_item.asin)
+            purchase_items = purchase_info_sheet.get_order_items_by_asin(sales_item.asin)
             
             if not purchase_items:
                 continue
@@ -23,7 +24,7 @@ class OrderMergeService:
             # 複数の購買情報がある場合、それぞれに対して発注情報を作成
             for purchase_item in purchase_items:
                 # 発注数を計算: 売上/日の発注数 × 仕入情報の1商品辺り発注数
-                final_order_quantity = sales_item.order_quantity * purchase_item.quantity_per_item
+                final_order_quantity = PurchaseYield(purchase_item.sales_units_per_purchase_unit).purchase_quantity(sales_item.order_quantity, purchase_item.quantity_per_item)
                 
                 # 発注条件: 発注数が10以上のみ
                 if final_order_quantity < self.MINIMUM_ORDER_QUANTITY:
@@ -55,6 +56,7 @@ class OrderMergeService:
                     remark_text=sales_item.remark_text,
                     delivery_category=sales_item.delivery_category,
                     quantity_per_item=int(purchase_item.quantity_per_item),
+                    sales_units_per_purchase_unit=purchase_item.sales_units_per_purchase_unit,
                     weight=sales_item.weight,
                     height=sales_item.height,
                     length=sales_item.length,

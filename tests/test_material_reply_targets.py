@@ -35,6 +35,7 @@ def test_依頼ごとに返信し成功した資材の返信先だけ消す(tmp_
     store = ProcessedMessageStore(tmp_path / "state.json")
     store.set_material_request_ids({"A3": "123", "A4": "456", "A5": "789"})
     client = Mock(default_room_id="99")
+    client.get_message.return_value = {"body": "補充依頼", "account": {"account_id": 986396}, "send_time": 123}
     client.post_message.side_effect = [True, False]
 
     with patch("order_packing_materials.ChatworkClient.from_env", return_value=client):
@@ -51,6 +52,7 @@ def test_同じ依頼の別注文を一通にまとめ依頼のない資材は�
     store = ProcessedMessageStore(tmp_path / "state.json")
     store.set_material_request_ids({"A3": "123", "A4": "123"})
     client = Mock(default_room_id="99")
+    client.get_message.return_value = {"body": "補充依頼", "account": {"account_id": 986396}, "send_time": 123}
     client.post_message.return_value = True
 
     with patch("order_packing_materials.ChatworkClient.from_env", return_value=client):
@@ -65,3 +67,27 @@ def test_同じ依頼の別注文を一通にまとめ依頼のない資材は�
     assert "手動資材" not in bodies[0]
     assert bodies[1].startswith("[To:986396]") and "手動資材" in bodies[1]
     assert store.material_request_ids() == {}
+
+
+def test_元依頼を引用して発注報告する(tmp_path: Path) -> None:
+    store = ProcessedMessageStore(tmp_path / 'state.json')
+    store.set_material_request_ids({'A3': '123'})
+    client = Mock(default_room_id='99')
+    client.get_message.return_value = {'body': 'プチプチ袋30*35が在庫なくて、再注文してお願いいたします。', 'account': {'account_id': 986396}, 'send_time': 1794452456}
+    client.post_message.return_value = True
+    with patch('order_packing_materials.ChatworkClient.from_env', return_value=client):
+        assert notify_material_order_to_warehouse([_group('A3')], store=store)
+    body = client.post_message.call_args.args[1]
+    assert '[qt][qtmeta aid=986396 time=1794452456]プチプチ袋30*35が在庫なくて、再注文してお願いいたします。[/qt]' in body
+    assert body.index('[/qt]') < body.index('下記の資材を発注しました。')
+
+
+def test_元依頼を取得できなければ引用なしで送らず返信先を残す(tmp_path: Path) -> None:
+    store = ProcessedMessageStore(tmp_path / 'state.json')
+    store.set_material_request_ids({'A3': '123'})
+    client = Mock(default_room_id='99')
+    client.get_message.return_value = None
+    with patch('order_packing_materials.ChatworkClient.from_env', return_value=client):
+        assert not notify_material_order_to_warehouse([_group('A3')], store=store)
+    client.post_message.assert_not_called()
+    assert store.material_request_ids() == {'A3': '123'}

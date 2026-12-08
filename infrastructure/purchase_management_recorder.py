@@ -9,6 +9,7 @@ from collections import defaultdict
 from dataclasses import replace
 from datetime import datetime
 
+from sales_data.domain.value_objects.purchase_yield import PurchaseYield
 from domain.entities.order_group import OrderGroup
 from domain.entities.order import Order
 from domain.value_objects.purchase_management import PurchaseManagementItem
@@ -25,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 
 def _calc_purchase_management_quantity(order: Order) -> int:
+    if order.sales_units_per_purchase_unit > 1:
+        return PurchaseYield(order.sales_units_per_purchase_unit).produced_sales_quantity(order.order_quantity, order.quantity_per_item)
     base_qty = int(order.sales_order_quantity) if int(order.sales_order_quantity) > 0 else int(order.order_quantity)
     return base_qty * int(order.lot_size or 1)
 
@@ -69,7 +72,9 @@ def _to_purchase_management_items_by_asin(orders: list[Order], *, order_number: 
             unit_price_base = float(sum(float(p) for p in unit_prices))
             # 1商品辺り発注数を掛け算
             qty_per_item = float(max(o.quantity_per_item for o in grouped))
-            unit_price = unit_price_base * qty_per_item
+            unit_price = (sum(PurchaseYield(o.sales_units_per_purchase_unit).cost_per_sale(float(o.unit_price), o.quantity_per_item) for o in grouped)
+                          if any(o.sales_units_per_purchase_unit > 1 for o in grouped)
+                          else unit_price_base * qty_per_item)
             # 単価をJPYに変換
             unit_price_jpy = convert_cny_to_jpy(unit_price)
 

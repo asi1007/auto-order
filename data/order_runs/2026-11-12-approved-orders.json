@@ -1,0 +1,50 @@
+{
+  "balance_before_cny": 67951.01,
+  "jpy_balance": 0,
+  "fx": 24.71,
+  "authorized_estimate_cny": 3400,
+  "orders": [
+    {
+      "asin": "B0HHM9W8J3",
+      "quantity": 2000,
+      "unit_price": 0.8,
+      "subtotal": 1600,
+      "purchase_url": "https://detail.1688.com/offer/520995068837.html",
+      "submission_result": "OrderSubmission(accepted=True, message='操作成功')",
+      "order_number": "Y0806-261112001",
+      "recorded": true
+    },
+    {
+      "asin": "B0HJLXHWQW",
+      "quantity": 2000,
+      "unit_price": 0.9,
+      "subtotal": 1800,
+      "purchase_url": "https://detail.1688.com/offer/649920035050.html",
+      "submission_result": "OrderSubmission(accepted=True, message='操作成功')",
+      "order_number": "Y0806-261112002",
+      "recorded": true
+    }
+  ],
+  "balance_after_cny": 64551.01,
+  "jpy_balance_after": 0,
+  "verified_purchase_rows": [
+    {
+      "ASIN": "B0HHM9W8J3",
+      "商品名": "ラップカッター",
+      "注文番号": "Y0806-261112001",
+      "購入数": "1000",
+      "現地価格": "1.6",
+      "仕入回数": "2"
+    },
+    {
+      "ASIN": "B0HJLXHWQW",
+      "商品名": "バイク用エアーバルブ",
+      "注文番号": "Y0806-261112002",
+      "購入数": "1000",
+      "現地価格": "1.8",
+      "仕入回数": "4"
+    }
+  ],
+  "verified_order_quantities_cleared": true,
+  "status": "completed"
+}

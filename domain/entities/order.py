@@ -23,6 +23,7 @@ class Order:
     remark_text: str = ""
     delivery_category: str = ""
     material_name: str = ""
+    sales_units_per_purchase_unit: int = 1
     lot_size: int = 1
     quantity_per_item: int = 1
     selling_price: float | None = None

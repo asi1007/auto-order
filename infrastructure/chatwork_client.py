@@ -51,6 +51,20 @@ class ChatworkClient:
             logger.error(f"Chatworkのメッセージ取得に失敗しました: {e}")
             return []
 
+    def get_message(self, room_id: str, message_id: str) -> dict | None:
+        if not self.api_token:
+            return None
+        try:
+            response = requests.get(
+                f"{self.base_url}/rooms/{room_id}/messages/{message_id}",
+                headers={"X-ChatWorkToken": self.api_token}, timeout=10,
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException:
+            logger.warning("Chatworkの引用元メッセージを取得できませんでした")
+            return None
+
     def post_message(self, room_id: str, message: str) -> bool:
         if not self.api_token:
             logger.warning("Chatwork APIトークンが設定されていません")

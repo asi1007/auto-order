@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from sales_data.domain.value_objects.purchase_yield import PURCHASE_YIELD_HEADER
 import pandas as pd
 
 from infrastructure.repositories.base_sheets_repository import BaseSheetsRepository
-from domain.value_objects.purchase_info_sheet import PurchaseInfoSheet
+from domain.value_objects.purchase_info_sheet import PurchaseInfoSheet, SUPPLIER_PRIORITY_HEADER
 
 
 class SheetsPurchaseInfoSheetRepository(BaseSheetsRepository):
@@ -55,6 +56,12 @@ class SheetsPurchaseInfoSheetRepository(BaseSheetsRepository):
         df_filtered = df.iloc[:, required_columns].copy()
         df_filtered.columns = ["ASIN", "購入先URL", "題名", "色・サイズ等指定", "1商品辺り発注数", "単価"]
 
+        if PURCHASE_YIELD_HEADER in df.columns:
+            df_filtered[PURCHASE_YIELD_HEADER] = df[PURCHASE_YIELD_HEADER].values
+
+        if SUPPLIER_PRIORITY_HEADER in df.columns:
+            df_filtered[SUPPLIER_PRIORITY_HEADER] = df[SUPPLIER_PRIORITY_HEADER].values
+
         chatwork_message_col = None
         chatwork_attachment_col = None
         for idx, col_name in enumerate(df.columns):
@@ -75,7 +82,7 @@ class SheetsPurchaseInfoSheetRepository(BaseSheetsRepository):
                 excluded.add(chatwork_attachment_col)
 
             for col_idx in range(12, 26):
-                if col_idx in excluded:
+                if col_idx in excluded or df.columns[col_idx] in (PURCHASE_YIELD_HEADER, SUPPLIER_PRIORITY_HEADER):
                     continue
                 col_name = df.columns[col_idx]
                 df_filtered[col_name] = df.iloc[:, col_idx].values
@@ -87,7 +94,7 @@ class SheetsPurchaseInfoSheetRepository(BaseSheetsRepository):
         if len(df.columns) >= 26:
             for col_idx in range(12, 26):
                 col_name = df.columns[col_idx]
-                if col_name in df_filtered.columns:
+                if col_name not in (PURCHASE_YIELD_HEADER, SUPPLIER_PRIORITY_HEADER) and col_name in df_filtered.columns:
                     df_filtered[col_name] = pd.to_numeric(df_filtered[col_name], errors="coerce")
 
         df_filtered = df_filtered.dropna(subset=["ASIN", "題名", "購入先URL"])
