@@ -9,8 +9,8 @@ description: /order - イーウーパスポートで商品と梱包材を両方�
 
 ## 共通設定
 
-- 作業ディレクトリ: `/Users/wadaatsushi/Documents/automation/procurements/auto-order`
-- Python: `/Users/wadaatsushi/Documents/automation/procurements/auto-order/.venv/bin/python`
+- 作業ディレクトリ: `procurements/auto-order`
+- Python: `uv run --locked python`
 - 設定ファイル: `.env`
 
 ## 手順
@@ -21,7 +21,7 @@ description: /order - イーウーパスポートで商品と梱包材を両方�
 `使用資材` シートの「発注数」列（Q列）へ数量を書き込む。ここを埋めてからでないと Step 2 の梱包材発注が動かない。
 
 ```bash
-.venv/bin/python ingest_material_requests.py
+uv run --locked python ingest_material_requests.py
 ```
 
 書き込みはせず、取り込む内容だけを表示する。出力は2つに分かれる。
@@ -36,7 +36,7 @@ description: /order - イーウーパスポートで商品と梱包材を両方�
 **必ずユーザーに提示して承認を得てから** `--apply` を付けて実行する。勝手に書き込まない。
 
 ```bash
-cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/python ingest_material_requests.py --apply
+cd procurements/auto-order && uv run --locked python ingest_material_requests.py --apply
 ```
 
 保留の理由と対応:
@@ -54,8 +54,8 @@ cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/
 書き込みはせず、処理済みの記録だけを付ける。
 
 ```bash
-.venv/bin/python ingest_material_requests.py --seed-before 2026-08-17  # その日より前の依頼だけ
-.venv/bin/python ingest_material_requests.py --seed                    # 検出済みを全て
+uv run --locked python ingest_material_requests.py --seed-before 2026-08-17  # その日より前の依頼だけ
+uv run --locked python ingest_material_requests.py --seed                    # 検出済みを全て
 ```
 
 **まず `--seed-before` を検討する。** `--seed` は未対応の依頼まで消化してしまう。
@@ -83,7 +83,7 @@ YP のログインに Cloudflare Turnstile が付き、`check_balance.py` / `ord
 発注を始める前に、残高が足りているかを必ず確認する。残高不足のまま発注すると、後半のグループが途中で失敗して**部分発注**になり、どこまで通ったかを注文履歴から追う羽目になる。
 
 ```bash
-cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/python check_balance.py
+cd procurements/auto-order && uv run --locked python check_balance.py
 ```
 
 出力される内容: 現在残高（CNY/JPY）、発注対象の明細、商品代金の合計、推奨残高。
@@ -102,7 +102,7 @@ JPY 残高がある場合、`order_items.py` が発注前に全額を人民元�
 ### 2. 商品発注
 
 ```bash
-cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/python order_items.py
+cd procurements/auto-order && uv run --locked python order_items.py
 ```
 
 結果をユーザーに報告する。
@@ -112,7 +112,7 @@ cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/
 倉庫への完了通知は、[order-packing](../order-packing/SKILL.md) の「倉庫への発注完了通知」に従い、元の補充依頼への返信として送る。
 
 ```bash
-cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/python order_packing_materials.py
+cd procurements/auto-order && uv run --locked python order_packing_materials.py
 ```
 
 結果をユーザーに報告する。
@@ -134,7 +134,7 @@ cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/
 
 過去に同じスクリプトを並行で2本起動してしまい、17件以上の重複発注が発生した実害あり。以下は例外なく守る。
 
-1. **`.venv/bin/python order_items.py` および `.venv/bin/python order_packing_materials.py` は絶対に多重起動しない**
+1. **`uv run --locked python order_items.py` および `uv run --locked python order_packing_materials.py` は絶対に多重起動しない**
    - Bash tool の `run_in_background: true` は**使わない**（フォアグラウンドで1本ずつ完了を待つ）
    - `| tail -N` や `| head -N` などのパイプで出力を絞らない → tool 上「出力が空」に見えて再実行を招く。代わりに `> /tmp/order_xxx_$(date +%Y%m%d_%H%M%S).log 2>&1` でファイルにリダイレクトし、完了後に `grep` で抽出する
 2. **「動いてないように見える」ときの唯一の許される対処**: まず `ps aux | grep order_items` または `grep order_packing` で確認する。**プロセスが動いていたら絶対に新規起動しない**。動いていなければ、そのあとに限り1本だけ起動する

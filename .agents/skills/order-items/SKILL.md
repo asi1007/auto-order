@@ -9,8 +9,8 @@ GoogleシートからASINベースで発注数を集計し、イーウーパス�
 
 ## 共通設定
 
-- 作業ディレクトリ: `/Users/wadaatsushi/Documents/automation/procurements/auto-order`
-- Python: `/Users/wadaatsushi/Documents/automation/procurements/auto-order/.venv/bin/python`
+- 作業ディレクトリ: `procurements/auto-order`
+- Python: `uv run --locked python`
 - 設定ファイル: `.env`
 
 ## Pythonでのセッション再利用（2026-11-05）
@@ -49,12 +49,12 @@ Chrome がログアウトしていたら**ユーザーにログインしても�
 
 | 段 | やること | 実行 |
 |---|---|---|
-| 1 | 発注内容をグループ単位で出す | `.venv/bin/python manual_order.py plan` |
+| 1 | 発注内容をグループ単位で出す | `uv run --locked python manual_order.py plan` |
 | 2 | 残高を見る | Chrome で `https://yp.buyer-central.com/home` の「利用可能残高」。`recommended_balance_cny`（商品代金×1.2）未満なら発注せず不足額を報告する |
 | 3 | カートが空か見る | `/goods/cart`。残っていると一緒に発注される |
 | 4 | **購入の承認を取る** | 下記「発注前の詳細表示」に従って全明細と資金見込みを提示し、ユーザーの OK を待つ |
 | 5 | グループごとに入力して提出 | 下記「手動注文フォーム」 |
-| 6 | **1グループ成立するたびに**記録 | `.venv/bin/python manual_order.py record <注文番号> <ASIN…>` |
+| 6 | **1グループ成立するたびに**記録 | `uv run --locked python manual_order.py record <注文番号> <ASIN…>` |
 
 `record` は仕入管理への記録・売上/日の発注数クリア・Chatwork 通知（chatwork文章/添付がある商品だけ）を
 `order_items.py` と同じ処理で行う。**グループの ASIN は全部渡す**（一部だけだと残りの発注数が残って
@@ -73,7 +73,7 @@ Chrome がログアウトしていたら**ユーザーにログインしても�
 全部材が成立したら、次の形式でまとめて記録する。購入先が異なる同一ASINも、注文番号と合算原価を1行に統合してから発注数をクリアする。
 
 ```bash
-.venv/bin/python manual_order.py record-batch 注文番号1:ASIN1,ASIN2 注文番号2:ASIN1
+uv run --locked python manual_order.py record-batch 注文番号1:ASIN1,ASIN2 注文番号2:ASIN1
 ```
 
 同じASIN集合の注文が複数ある場合は、各注文の実際の購入先URLを `--purchase-url 注文番号:購入先URL` で指定して区別する。注文の順序から部材を推測しない。
@@ -137,8 +137,8 @@ Chrome がログアウトしていたら**ユーザーにログインしても�
 止まって見えたら `ps aux | grep order_items` で確認する。動いている限り再起動しない。
 
 ```bash
-cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/python check_balance.py
-cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/python order_items.py > /tmp/order_items_$(date +%Y%m%d_%H%M%S).log 2>&1
+cd procurements/auto-order && uv run --locked python check_balance.py
+cd procurements/auto-order && uv run --locked python order_items.py > /tmp/order_items_$(date +%Y%m%d_%H%M%S).log 2>&1
 ```
 
 ## 実行後の記録【必須・省略厳禁】
@@ -188,7 +188,7 @@ cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/
 ## テスト
 
 ```bash
-cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/python -m pytest
+cd procurements/auto-order && uv run --locked python -m pytest
 ```
 
 ## 注意事項

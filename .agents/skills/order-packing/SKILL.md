@@ -9,20 +9,20 @@ description: /order-packing - イーウーパスポートで梱包材を自動�
 
 ## 共通設定
 
-- 作業ディレクトリ: `/Users/wadaatsushi/Documents/automation/procurements/auto-order`
-- Python: `/Users/wadaatsushi/Documents/automation/procurements/auto-order/.venv/bin/python`
+- 作業ディレクトリ: `procurements/auto-order`
+- Python: `uv run --locked python`
 - 設定ファイル: `.env`
 
 ## ⚠️ 多重起動事故防止（絶対厳守）
 
-- `.venv/bin/python order_packing_materials.py` は**フォアグラウンドで1本だけ**実行する。`run_in_background: true` は使わない
+- `uv run --locked python order_packing_materials.py` は**フォアグラウンドで1本だけ**実行する。`run_in_background: true` は使わない
 - 出力を絞る用途で `| tail -N` `| head -N` を使わない → 出力が空に見えて再起動を誘発する
 - 「動いてないように見える」ときは、まず `ps aux | grep order_packing` で存在確認する。**動いている限り再起動禁止**
 
 ## 倉庫の呼び名から対象を特定する
 
 「A3のケース」は、使用資材の現在取扱が有効な **A3アクリル段ボール（47×35×2cm）** を指す。
-最初に `.venv/bin/python ingest_material_requests.py` で登録資材と照合する。
+最初に `uv run --locked python ingest_material_requests.py` で登録資材と照合する。
 紙規格・資材種別で現行資材が一意に決まるときは、商品リンクをユーザーに聞き返さない。
 同じ資材の直近発注とChatwork通知を確認し、既に補充発注があれば重複発注せず、今回の不足連絡への返信で注文番号と数量を伝える。
 
@@ -31,8 +31,8 @@ description: /order-packing - イーウーパスポートで梱包材を自動�
 数量の妥当性は、前回いくつ・いつ買ったかを見ないと判断できない。**発注数を決める前に必ず表示し、ユーザーへ提示する。**
 
 ```bash
-cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/python show_last_orders.py            # 発注実績のある全件
-cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/python show_last_orders.py OPP袋3 OPP袋8   # 資材を絞る
+cd procurements/auto-order && uv run --locked python show_last_orders.py            # 発注実績のある全件
+cd procurements/auto-order && uv run --locked python show_last_orders.py OPP袋3 OPP袋8   # 資材を絞る
 ```
 
 - 発注数量はこれまでどおり、各資材の従来の手順で決める。A5特注ダンボール（内寸260×203×20 mm、星球彩印）だけは1回3,000個を標準とする。今回の数量に個別の指定がある場合は、その指定を使う。前回発注から2か月の条件は、数量を決めた後の事前確認に適用する。
@@ -87,7 +87,7 @@ cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/
 ## 実行
 
 ```bash
-cd /Users/wadaatsushi/Documents/automation/procurements/auto-order && .venv/bin/python order_packing_materials.py > /tmp/order_packing_$(date +%Y%m%d_%H%M%S).log 2>&1
+cd procurements/auto-order && uv run --locked python order_packing_materials.py > /tmp/order_packing_$(date +%Y%m%d_%H%M%S).log 2>&1
 ```
 
 必要なログは完了後に `grep -E "ご注文番号|残高|✗|エラー|グループ処理中" /tmp/order_packing_*.log` などで抽出する。
