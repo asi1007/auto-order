@@ -8,30 +8,29 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## コマンド
 
+初回は automation のルートで `uv run ops/setup_python.py --chromium procurements/auto-order` を実行する。以下は `procurements/auto-order` 内で実行する。
+
 ```bash
 # 残高確認（発注前に必ず実行。終了コード1=残高不足）
-python check_balance.py
+uv run --locked python check_balance.py
 
 # 商品発注
-python order_items.py
+uv run --locked python order_items.py
 
 # 梱包材発注
-python order_packing_materials.py
+uv run --locked python order_packing_materials.py
 
 # 仕入管理シートの画像を売上/日で入れ直す（--dry-run で差分だけ表示）
-python sync_purchase_images.py --since 2026-08-18
+uv run --locked python sync_purchase_images.py --since 2026-08-18
 
 # テスト実行
-pytest
+uv run --locked python -m pytest
 
 # 単一テストファイル
-pytest tests/test_sheets_reader.py
+uv run --locked python -m pytest tests/test_sheets_reader.py
 
 # 単一テスト関数
-pytest tests/test_sheets_reader.py::TestClassName::test_function_name
-
-# 依存パッケージインストール
-pip install -r requirements.txt
+uv run --locked python -m pytest tests/test_sheets_reader.py::test_get_order_data_usecase_execute_success
 
 # デプロイ（/deploy スキルで実行）
 # git commit → git push → clasp push
@@ -124,8 +123,8 @@ DDD（ドメイン駆動設計）に基づく3層構造。エントリポイン�
 過去分の埋め直しは次のコマンド。何度実行しても同じ結果になる。
 
 ```bash
-.venv/bin/python backfill_purchase_count.py --dry-run   # 件数と先頭10行を表示
-.venv/bin/python backfill_purchase_count.py
+uv run --locked python backfill_purchase_count.py --dry-run   # 件数と先頭10行を表示
+uv run --locked python backfill_purchase_count.py
 ```
 
 ### 空欄を直前の行で埋めてはいけない
@@ -146,9 +145,9 @@ DDD（ドメイン駆動設計）に基づく3層構造。エントリポイン�
 売上/日 にも画像が無い ASIN は**空にする**（別商品の画像を残す方が有害）。
 
 ```bash
-python sync_purchase_images.py --dry-run              # 全期間の差分
-python sync_purchase_images.py --since 2026-08-18     # 購入日で絞る
-python sync_purchase_images.py --asin B0XXXXXXXX      # ASIN で絞る
+uv run --locked python sync_purchase_images.py --dry-run              # 全期間の差分
+uv run --locked python sync_purchase_images.py --since 2026-08-18     # 購入日で絞る
+uv run --locked python sync_purchase_images.py --asin B0XXXXXXXX      # ASIN で絞る
 ```
 
 ### レイヤー構成
