@@ -42,7 +42,7 @@ def export_yiwu_chrome_session(destination: Path) -> None:
 
 async def _read_state(config: dict[str, Any]) -> dict[str, object]:
     path = os.pathsep.join(
-        [str(Path.home() / ".local" / "bin"), "/opt/homebrew/bin", os.defpath, os.environ.get("PATH", "")]
+        [os.environ.get("PATH") or os.defpath, str(Path.home() / ".local" / "bin")]
     )
     process = await asyncio.create_subprocess_exec(
         config["command"], *config["args"],
