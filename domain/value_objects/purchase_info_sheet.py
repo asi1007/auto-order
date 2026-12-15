@@ -3,13 +3,15 @@
 """
 
 from sales_data.domain.value_objects.purchase_yield import PurchaseYield, PURCHASE_YIELD_HEADER
+from sales_data.domain.value_objects.supplier_priority import (
+    SUPPLIER_PRIORITY_HEADER,
+    parse_supplier_priority,
+    preferred_suppliers,
+)
 
 import pandas as pd
 from typing import Dict, List, Optional
 from dataclasses import dataclass
-
-
-SUPPLIER_PRIORITY_HEADER = "発注優先度"
 
 
 @dataclass(frozen=True)
@@ -94,12 +96,7 @@ class PurchaseInfoSheet:
         return [item for item in self._items if item.asin == asin]
     
     def get_order_items_by_asin(self, asin: str) -> list[PurchaseInfoItem]:
-        items = self.get_by_asin(asin)
-        first_rank = min(
-            (item.supplier_priority for item in items if item.supplier_priority is not None),
-            default=None,
-        )
-        return [item for item in items if item.supplier_priority in (None, first_rank)]
+        return preferred_suppliers(self.get_by_asin(asin), lambda item: item.supplier_priority)
 
     def to_dataframe(self) -> pd.DataFrame:
         data = {
@@ -164,15 +161,7 @@ class PurchaseInfoSheet:
                     bulk_discounts[col_name] = price
         
         priority_value = row.get(SUPPLIER_PRIORITY_HEADER)
-        priority = None
-        if pd.notna(priority_value) and str(priority_value).strip():
-            try:
-                rank = float(priority_value)
-            except (ValueError, TypeError) as error:
-                raise ValueError(f"{asin} の発注優先度には正の整数を指定してください") from error
-            if not rank.is_integer() or rank < 1:
-                raise ValueError(f"{asin} の発注優先度には正の整数を指定してください")
-            priority = int(rank)
+        priority = parse_supplier_priority(priority_value if pd.notna(priority_value) else None, asin)
 
         return PurchaseInfoItem(
             asin=asin,
