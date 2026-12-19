@@ -13,6 +13,7 @@ from sales_data.domain.value_objects.purchase_yield import PurchaseYield
 from domain.entities.order_group import OrderGroup
 from domain.entities.order import Order
 from domain.value_objects.purchase_management import PurchaseManagementItem
+from domain.value_objects.negotiated_cost import NegotiatedCost
 from domain.services.purchase_count import PurchaseRecord, next_purchase_count
 from infrastructure.repositories import (
     BaseSheetsRepository,
@@ -238,7 +239,7 @@ def record_purchase_management(
     management_sheet_url: str,
     order_groups: list[OrderGroup],
     management_sheet_name: str | None = None,
-    *, update_existing: bool = False,
+    *, update_existing: bool = False, discount: NegotiatedCost | None = None,
 ) -> None:
     assert credentials_file, "credentials_fileは必須です"
     assert management_sheet_url, "management_sheet_urlは必須です"
@@ -267,6 +268,13 @@ def record_purchase_management(
                 items_by_asin[item.asin].append(item)
 
         merged_items = [_merge_same_asin_across_groups(items) for items in items_by_asin.values()]
+        if discount is not None:
+            matches = [i for i, item in enumerate(merged_items) if item.asin == discount.asin]
+            if len(matches) != 1:
+                raise ValueError("交渉対象のASINを一意に特定できません")
+            index = matches[0]
+            merged_items[index] = discount.price_item(merged_items[index])
+
         history = _load_purchase_history(
             credentials_file=credentials_file,
             management_sheet_url=management_sheet_url,
@@ -284,7 +292,7 @@ def record_purchase_management(
                     repository.append(item)
                 total_recorded += 1
             except Exception as e:
-                if update_existing:
+                if update_existing or discount is not None:
                     raise
                 logger.warning(
                     "仕入管理の記録に失敗しました（ASIN: %s）: %s",
@@ -296,7 +304,7 @@ def record_purchase_management(
         logger.info("✓ %s件の仕入管理を記録しました", total_recorded)
     except Exception as e:
         logger.error("仕入管理の記録中にエラーが発生しました: %s", e)
-        if update_existing:
+        if update_existing or discount is not None:
             raise
 
 

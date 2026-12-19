@@ -1,8 +1,12 @@
+from collections import Counter
 from collections.abc import Callable, Mapping
 from decimal import Decimal, ROUND_HALF_UP
 from math import isfinite
+from operator import itemgetter
 import re
 from typing import TypeGuard
+
+from gspread.utils import rowcol_to_a1
 
 from domain.value_objects.balance import Balance
 from sales_data.infrastructure.sheets.layout import find_column
@@ -12,6 +16,7 @@ REORDER_DAYS = 72
 TARGET_INVENTORY_HEADER = "目標売上在庫日数"
 DAILY_SALES_HEADER = "週平均2周分"
 UNIT_COST_HEADER = "原価"
+ORDER_QUANTITY_HEADER = "発注数"
 REQUIRED_HEADERS = (
     "ASIN", "商品名", "発注量目安", DAILY_SALES_HEADER, UNIT_COST_HEADER,
     TARGET_INVENTORY_HEADER,
@@ -33,6 +38,33 @@ def place_order_estimate_after_balance(balance: str, candidates: str) -> tuple[s
     return balance, candidates
 
 
+def plan_order_quantities(
+    rows: list[list[object]],
+    order_cells: list[list[object]],
+    *,
+    header_row: int,
+    held_products: Mapping[str, str],
+) -> dict[str, int]:
+    headers, *products = rows
+    asin_column = find_column(headers, "ASIN") - 1
+    order_column = find_column(headers, ORDER_QUANTITY_HEADER)
+    estimate_column = find_column(headers, "発注量目安") - 1
+    inventory_column = find_column(headers, TARGET_INVENTORY_HEADER) - 1
+    asins = [_product_asin(_cell(row, asin_column)) for row in products]
+    occurrences = Counter(asins)
+    updates: dict[str, int] = {}
+    for offset, (asin, row) in enumerate(zip(asins, products), start=1):
+        if asin is None or asin in held_products or occurrences[asin] != 1:
+            continue
+        current = _cell(order_cells[offset], 0) if offset < len(order_cells) else None
+        if current not in (None, "") or _cell(row, order_column - 1) not in (None, ""):
+            continue
+        quantity = _cell(row, estimate_column)
+        if _is_reorder_due(_cell(row, inventory_column)) and _is_number(quantity) and quantity > 0 and quantity == int(quantity):
+            updates[rowcol_to_a1(header_row + offset, order_column)] = int(quantity)
+    return updates
+
+
 def build_candidate_description(
     rows: list[list[object]], *, held_products: Mapping[str, str] | None = None
 ) -> tuple[int, str]:
@@ -44,19 +76,17 @@ def build_candidate_description(
     sales_column = find_column(headers, DAILY_SALES_HEADER) - 1
     cost_column = find_column(headers, UNIT_COST_HEADER) - 1
     inventory_column = find_column(headers, TARGET_INVENTORY_HEADER) - 1
-    lines: list[str] = []
+    candidates: list[tuple[int | float, str]] = []
     held_details: dict[str, str] = {}
     total = 0
     priced_count = 0
 
     for row in products:
-        asin = _cell(row, asin_column)
-        if not isinstance(asin, str) or not re.fullmatch(r"[A-Z0-9]{10}", asin):
+        asin = _product_asin(_cell(row, asin_column))
+        if asin is None:
             continue
         days = _cell(row, inventory_column)
         is_held = asin in holds
-        if not is_held and (not _is_number(days) or days > REORDER_DAYS):
-            continue
         name = str(_cell(row, name_column) or holds.get(asin) or asin)
         quantity = _cell(row, quantity_column)
         sales = _cell(row, sales_column)
@@ -65,7 +95,9 @@ def build_candidate_description(
         if is_held:
             held_details.setdefault(asin, line)
             continue
-        lines.append(line)
+        if not _is_reorder_due(days):
+            continue
+        candidates.append((days, line))
         if amount is not None:
             total += amount
             priced_count += 1
@@ -75,16 +107,18 @@ def build_candidate_description(
         for asin, name in holds.items()
     ]
     held_section = "\n\n保留中\n" + "\n".join(held_lines) if held_lines else ""
-    if not lines:
+    if not candidates:
         return 0, "該当商品なし" + held_section
     if not priced_count:
         summary = "合計発注目安額 未算出"
     else:
         summary = f"合計発注目安額 ¥{total:,}"
-        missing_count = len(lines) - priced_count
+        missing_count = len(candidates) - priced_count
         if missing_count:
             summary += f"（算出できた{priced_count}商品の小計、{missing_count}商品は金額未算出）"
-    return len(lines), "\n".join([summary, "", *lines]) + held_section
+    candidates.sort(key=itemgetter(0))
+    lines = [line for _, line in candidates]
+    return len(candidates), "\n".join([summary, "", *lines]) + held_section
 
 
 def _format_product_line(
@@ -130,6 +164,16 @@ def _cell(row: list[object], column: int) -> object:
 
 def _is_number(value: object) -> TypeGuard[int | float]:
     return type(value) in (int, float) and isfinite(value)
+
+
+def _product_asin(value: object) -> str | None:
+    if isinstance(value, str) and re.fullmatch(r"[A-Z0-9]{10}", value):
+        return value
+    return None
+
+
+def _is_reorder_due(days: object) -> TypeGuard[int | float]:
+    return _is_number(days) and days <= REORDER_DAYS
 
 
 def _quantity_label(value: object) -> str:

@@ -3,6 +3,12 @@ import json
 import logging
 import sys
 from dataclasses import asdict
+from decimal import Decimal, InvalidOperation
+
+from sales_data.infrastructure.sheets.layout import SALES_SHEET_NAME
+from domain.value_objects.negotiated_cost import NegotiatedCost
+from infrastructure.repositories.negotiated_cost import SheetsCostRepository
+from usecases.negotiated_cost import sync_cost
 
 from check_balance import SAFETY_MARGIN_RATE
 from domain.entities.order import Order
@@ -53,7 +59,20 @@ def plan(config: AppConfig) -> int:
     return 0
 
 
-def record(config: AppConfig, asins: set[str], order_number: str) -> int:
+def sync_discount(config: AppConfig, deal: NegotiatedCost, *, apply: bool) -> int:
+    base = BaseSheetsRepository(config.credentials_file)
+    repo = SheetsCostRepository(
+        base.open_worksheet(config.purchase_management_sheet_url, config.purchase_management_sheet_name),
+        base.open_worksheet(config.sales_url, SALES_SHEET_NAME),
+    )
+    changes = sync_cost(deal, repo, apply=apply)
+    print(json.dumps({"order": deal.order_number, "product": "https://www.amazon.co.jp/dp/" + deal.asin,
+                      "apply": apply, **asdict(changes)}, ensure_ascii=False))
+    return 0
+
+
+def record(config: AppConfig, asins: set[str], order_number: str, *,
+           discount: NegotiatedCost | None = None) -> int:
     done = completed_order_groups(_load_groups(config), [(order_number, asins)])[0]
     group = done.order_group
     record_purchase_management(
@@ -61,12 +80,21 @@ def record(config: AppConfig, asins: set[str], order_number: str) -> int:
         config.purchase_management_sheet_url,
         [done],
         config.purchase_management_sheet_name,
+        discount=discount,
     )
     base = BaseSheetsRepository(config.credentials_file)
     SheetsSalesSheetRepository(config.credentials_file, client=base.client).clear_order_quantities(
         config.sales_url, sorted(asins)
     )
     ChatworkClient.from_env().send_notifications_for_order_groups([group])
+    if discount is not None:
+        try:
+            sync_discount(config, discount, apply=True)
+        except Exception as exc:
+            raise RuntimeError(
+                f"{order_number} は仕入管理に記録済みです。発注・recordを繰り返さず、"
+                "sync-discount で売上/日と仕入管理の差分を確認してください"
+            ) from exc
     print(f"記録しました: {order_number} {sorted(asins)}")
     return 0
 
@@ -100,10 +128,18 @@ def main() -> int:
     record_parser = sub.add_parser("record", help="成立した注文を仕入管理へ記録し、発注数を消して Chatwork へ通知する")
     record_parser.add_argument("order_number", help="例: Y0806-261021001")
     record_parser.add_argument("asins", nargs="+", help="その注文に入れた ASIN（グループの全件）")
+    sync_parser = sub.add_parser("sync-discount", help="記録済みの仕入と売上/日に交渉単価を反映（既定は差分確認）")
+    sync_parser.add_argument("order_number")
+    sync_parser.add_argument("--apply", action="store_true")
+    for cmd in (record_parser, sync_parser):
+        cmd.add_argument("--discount", nargs=4, action="append", required=cmd is sync_parser,
+                         metavar=("ASIN", "販売単位の購入数", "割引後単価元", "送料別商品代元"))
     batch_parser = sub.add_parser("record-batch", help="同一ASINの全部材注文をまとめて記録する")
     batch_parser.add_argument("confirmations", nargs="+", help="注文番号:ASIN,ASIN の形式")
     batch_parser.add_argument("--purchase-url", action="append", default=[], help="注文番号:購入先URL（同一ASINの別部材を区別）")
     args = parser.parse_args()
+    if len(getattr(args, "discount", None) or []) > 1:
+        parser.error("--discount は1回に1明細です。残りの明細は記録後に sync-discount で照合してください")
 
     config = AppConfig.from_dotenv()
     assert config.validate(), "設定が不正です（.env/環境変数と認証情報ファイルを確認してください）"
@@ -113,7 +149,16 @@ def main() -> int:
         confirmations = [(number, set(asins.split(","))) for number, asins in (value.split(":", 1) for value in args.confirmations)]
         purchase_urls = dict(value.split(":", 1) for value in args.purchase_url)
         return record_batch(config, confirmations, purchase_urls_by_number=purchase_urls)
-    return record(config, set(args.asins), args.order_number)
+    discount = None
+    if args.discount:
+        asin, quantity, unit, goods = args.discount[0]
+        try:
+            discount = NegotiatedCost(args.order_number, asin, int(quantity), Decimal(unit), Decimal(goods))
+        except (ValueError, InvalidOperation) as error:
+            parser.error(f"割引条件を確認してください: {error}")
+        if args.command == "sync-discount":
+            return sync_discount(config, discount, apply=args.apply)
+    return record(config, set(args.asins), args.order_number, discount=discount)
 
 
 if __name__ == "__main__":

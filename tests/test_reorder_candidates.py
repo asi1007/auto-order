@@ -18,6 +18,11 @@ def test_uses_only_target_sales_inventory_days_at_or_below_threshold() -> None:
     count, description = build_candidate_description(rows)
 
     assert count == 3
+    assert [line.split("]")[0] for line in description.splitlines() if line.startswith("- [")] == [
+        "- [候補4",
+        "- [候補3",
+        "- [候補1",
+    ]
     assert "合計発注目安額 ¥2,550（算出できた2商品の小計、1商品は金額未算出）" in description
     assert "3.13個/日" in description
     assert "発注7.8日分" in description
@@ -70,3 +75,48 @@ def test_retains_held_products_without_counting_them_in_the_order() -> None:
         "- [未掲載商品](https://www.amazon.co.jp/dp/B000000004)"
         "｜数量未設定｜販売数未取得｜発注日数算出不可｜発注額未算出｜目標売上在庫日数未取得",
     ]
+
+
+def test_plans_only_blank_order_cells_with_positive_integer_candidate_quantities() -> None:
+    from usecases.reorder_candidates import plan_order_quantities
+
+    rows = [
+        ["発注数", "目標売上\n在庫日数", "ASIN", "発注量目安"],
+        ["", 72, "B000000001", 300.0],
+        ["", 69, "B000000002", 200],
+        [200, 68, "B000000003", 100],
+        ["", 60, "B000000004", 100],
+        ["", 73, "B000000005", 100],
+        ["", 60, "B000000006", 0],
+        ["", 60, "B000000007", 1.5],
+        ["", 60, "B000000008", ""],
+        ["", 60, "", 100],
+        ["", 60, "B000000009", 100],
+        ["", 80, "B000000009", 100],
+    ]
+    order_cells = [["発注数"], [], [], [200], ['=""']]
+    assert plan_order_quantities(
+        rows, order_cells, header_row=5, held_products={"B000000002": "保留"}
+    ) == {"A6": 300}
+
+
+def test_writes_and_verifies_order_quantities_in_one_batch() -> None:
+    from unittest.mock import Mock
+
+    from gspread import Worksheet
+    from reorder_candidates import write_order_quantities
+
+    sheet = Mock(spec=Worksheet)
+    sheet.get.return_value = [["発注数"]]
+    sheet.batch_get.return_value = [[[300]], [[400]]]
+    rows = [
+        ["ASIN", "発注数", "発注量目安", "目標売上在庫日数"],
+        ["B000000001", "", 300, 60],
+        ["B000000002", "", 400, 70],
+    ]
+
+    assert write_order_quantities(sheet, rows, {}) == 2
+    sheet.batch_update.assert_called_once_with(
+        [{"range": "B6", "values": [[300]]}, {"range": "B7", "values": [[400]]}],
+        raw=True,
+    )

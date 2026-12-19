@@ -62,3 +62,6 @@ logs/
 
 # Chatwork発注依頼の処理済み記録
 .material_request_state.json
+
+# 発注番号・仕入先・数量・単価を含む実行記録
+/data/order_runs/*-approved-orders.json

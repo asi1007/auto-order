@@ -13,6 +13,10 @@ description: /order - イーウーパスポートで商品と梱包材を両方�
 - Python: `uv run --locked python`
 - 設定ファイル: `.env`
 
+## 定期実行の発注候補
+
+毎日4:30の `reorder_candidates.py --publish` は、売上/日の発注数とTodoistの候補を更新する。注文は送信しない。定期実行（`YIWU_HEADLESS_ONLY=1`）の残高照会には配達確認と共通の認証を使う。取得失敗時はChromeを開かず、残高を「取得できず」と明記する。実際の発注前には下記の残高確認を行う。
+
 ## 手順
 
 ### 0. Chatwork の資材発注依頼を取り込む【残高確認より前】
@@ -157,6 +161,8 @@ cd procurements/auto-order && uv run --locked python order_packing_materials.py
 
 ## 仕入管理シートへの単発追記（過去の発注を後から記録する場合）
 
+割引のある注文は [order-items の割引発注の記録](../order-items/SKILL.md#割引発注の記録) に従う。注文番号とASINで既存行を先に確認し、記録済みなら追記せず差分だけを照合する。
+
 例: 「B0F37S31GY 7/4に500こ買った Y0806-260704029 を仕入管理に記載して」のように、後から手動で1件だけ追記を求められるケース。
 
 **絶対条件: `PurchaseManagementItem` の以下フィールドを全て埋めること。省略すると仕入管理シートの備考(A)・納品分類(U)などが空欄になり、実害となる。**
@@ -171,7 +177,7 @@ cd procurements/auto-order && uv run --locked python order_packing_materials.py
 | `product_name` | E 商品名 | 売上/日シートH列 or 過去の仕入管理レコード |
 | `url` | AP 購入先 | 過去の仕入管理レコード |
 | `quantity` | Q 購入数 | ユーザー指定 |
-| `unit_price` | AS 現地価格(CNY) | 過去の仕入管理レコード AS 列。**同一ASINに補助部材がある場合は全部材を合算した1個あたり実原価**（下記参照） |
+| `unit_price` | AS 現地価格(CNY) | 当該注文の割引適用後の単価。過去の別注文の特別価格を流用しない。**同一ASINに補助部材がある場合は全部材を合算した1個あたり実原価**（下記参照） |
 | `unit_price_jpy` | AQ 購入価格(JPY) | `infrastructure.exchange_rate_service.convert_cny_to_jpy(unit_price)` |
 | **`remark_text`** | **A 備考** | **過去の同ASIN最新レコード A 列（梱包指示。省略厳禁）** |
 | **`delivery_category`** | **U 納品分類** | **過去の同ASIN最新レコード U 列（"ノーマル" 等。省略厳禁）** |
@@ -180,7 +186,7 @@ cd procurements/auto-order && uv run --locked python order_packing_materials.py
 
 手順:
 1. 対象ASINの過去最新レコードを `PURCHASE_MANAGEMENT_SHEET_URL` から取得（同ASINで直近の行を検索）
-2. その行から `remark_text`（col A）, `delivery_category`（col U）, `url`（col AP）, `unit_price`（col AS）, `product_name`（col E）を取得
+2. その行から `remark_text`（col A）, `delivery_category`（col U）, `url`（col AP）, `product_name`（col E）を取得。単価は当該注文の記録で確認する
 3. `PurchaseManagementItem` に全フィールドを渡す
 4. `SheetsPurchaseManagementRepository.append(item)` を呼ぶ（数式列はこの中で自動コピーされる）
 

@@ -10,7 +10,8 @@ from gspread.utils import ValueRenderOption, rowcol_to_a1
 from openpyxl import load_workbook
 from playwright.sync_api import Page, Response
 
-from infrastructure.session_order_automation import SessionOrderAutomation
+from infrastructure.session_order_automation import SessionOrderAutomation, open_all_orders, scheduled_page
+from yiwu_arrivals.session import headless_only
 from reorder_candidates import PROJECT_DIR, dotenv_values, export_yiwu_chrome_session
 from sales_data.infrastructure.sheets.layout import HEADER_ROW, find_column
 from usecases.yp_weekly_audit import ExportLine, SalesCost
@@ -65,6 +66,11 @@ def _export_order_file(page: Page, destination: Path) -> None:
 
 
 def download_orders(destination: Path) -> None:
+    if headless_only():
+        with scheduled_page() as page:
+            open_all_orders(page)
+            _export_order_file(page, destination)
+        return
     credentials = dotenv_values(PROJECT_DIR.parent / "automate-yiwu" / ".env")
     browser = SessionOrderAutomation(headless=True, email=credentials.get("BUYER_CENTRAL_EMAIL"),
                                      password=credentials.get("BUYER_CENTRAL_PASSWORD"))

@@ -89,6 +89,18 @@ def parse_available_wallet_balance(rows: list[dict[str, object]]) -> Balance:
     return Balance(cny=amounts["CNY"], jpy=amounts["JPY"])
 
 
+def fetch_available_balance(page: Page) -> Balance:
+    with page.expect_response("**/api/client/wallets", timeout=15000) as pending:
+        page.goto(f"{BASE_URL}/home", wait_until="domcontentloaded", timeout=15000)
+
+    response = pending.value
+    if not response.ok:
+        raise RuntimeError("イーウーの残高照会に失敗しました")
+    payload = response.json()
+    if payload.get("status") is not True:
+        raise RuntimeError("イーウーの残高を確認できません")
+    return parse_available_wallet_balance(payload["data"])
+
 class OrderAutomation:
     FIELDS_PER_ROW = 6
     TD_INDEX_STORE_NAME = 0
@@ -353,16 +365,7 @@ class OrderAutomation:
         return int(cleaned) if cleaned else 0
 
     def fetch_available_balance(self) -> Balance:
-        with self.page.expect_response("**/api/client/wallets", timeout=15000) as pending:
-            self.page.goto(f"{BASE_URL}/home", wait_until="domcontentloaded", timeout=15000)
-
-        response = pending.value
-        if not response.ok:
-            raise RuntimeError("イーウーの残高照会に失敗しました")
-        payload = response.json()
-        if payload.get("status") is not True:
-            raise RuntimeError("イーウーの残高を確認できません")
-        return parse_available_wallet_balance(payload["data"])
+        return fetch_available_balance(self.page)
 
     def fetch_balance(self) -> Balance:
         self._goto_with_retry(f"{BASE_URL}/home")
